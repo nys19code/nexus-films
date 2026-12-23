@@ -80,7 +80,7 @@ export class Membres {
   /** Envoie tout de suite un nouveau nom ou tag : le serveur peut les refuser. Une panne n'empêche pas de les garder ici. */
   async check() {
     if (!this.mine.pseudo || !this.server) return;
-    try { await this.#queue(() => this.#send()); this.problem = ''; } catch (e) { if (e.status === 400) throw e; this.changed(60_000); }
+    try { await this.#queue(() => this.#send()); this.problem = ''; } catch (e) { if (e.status === 400) throw e; if (e.status === 409) throw fail(409, `${e.message} Choisis-en un autre.`); this.changed(60_000); }
   }
   /** Un seul envoi à la fois. */
   #queue(act) { const run = (this.running || Promise.resolve()).then(act, act); this.running = run.catch(() => {}); return run; }
@@ -100,7 +100,7 @@ export class Membres {
     return this.#queue(async () => {
       const old = { ...this.mine }, moved = old.pseudo && old.pseudo !== pseudo;
       Object.assign(this.mine, { pseudo, secret: old.secret || crypto.randomBytes(32).toString('base64url'), shows: Object.fromEntries(Object.keys(SHOWS).map((k) => [k, shows?.[k] !== false])), images: {} });
-      try { await this.#send(true); } catch (e) { if (!moved && old.pseudo) Object.assign(this.mine, old); else { for (const k of Object.keys(this.mine)) delete this.mine[k]; Object.assign(this.mine, old); } throw e; }
+      try { await this.#send(true); } catch (e) { if (!moved && old.pseudo) Object.assign(this.mine, old); else { for (const k of Object.keys(this.mine)) delete this.mine[k]; Object.assign(this.mine, old); } throw e.status === 409 ? fail(409, `${e.message} Change-le avec « Modifier », puis réessaie.`) : e; }
       this.problem = '';
       if (moved) await this.#call('DELETE', '/' + old.pseudo, { key: old.secret }).catch(() => { this.problem = `L'ancien pseudo @${old.pseudo} n'a pas pu être retiré.`; });
       this.store.flush();

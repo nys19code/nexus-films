@@ -27,6 +27,11 @@ function* readings(text) {
     yield t;
   }
 }
+/** Ce qui rend deux noms identiques à l'œil : « Aléx », « a l e x » et « ALEX 🎬 » donnent tous « alex ». Les chiffres comptent : « Alex 2 » est un autre nom. */
+export function sameName(value) {
+  const base = String(value || '').replace(/\p{Cf}/gu, '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae');
+  return [...base].map((c) => (/[^\x00-\x7f]/.test(c) && LOOKS[c]) || c).join('').replace(/[^\p{L}\p{N}]/gu, '') || base.replace(/\s/g, '');
+}
 export function refuse(value) {
   const text = String(value || '');
   if (!text) return false;

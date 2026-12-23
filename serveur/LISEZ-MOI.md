@@ -65,6 +65,10 @@ nexus bloquer pseudo     # efface le profil et interdit ce pseudo
 sudo systemctl restart nexus-films
 ```
 
+## Noms uniques
+
+Un pseudo et un nom affiché n'appartiennent qu'à une seule personne. Les majuscules, les accents, les espaces, les emojis et les lettres d'un autre alphabet qui se ressemblent ne comptent pas : si « Alex » est pris, « ALÉX » l'est aussi, mais « Alex 2 » est libre. Un nom ne peut pas non plus être le pseudo de quelqu'un d'autre. Il redevient libre quand la personne en change, redevient privée ou est supprimée.
+
 ## Censure
 
 Les pseudos, les noms et les tags sont comparés à `mots-interdits.txt` (sur le VPS : `/opt/nexus-films/serveur/mots-interdits.txt`). Les déguisements courants sont reconnus : chiffres à la place des lettres, points, étoiles, lettres répétées. Le mode d'emploi est en haut du fichier. Après un changement :
