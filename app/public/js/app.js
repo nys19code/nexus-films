@@ -385,16 +385,38 @@ function pasteLink(f, p, l) {
 }
 
 /* ---------- recherche ---------- */
+const wantsUsers = (params) => params.get('type') === 'utilisateurs' && S.config.profiles;
+const searchUrl = (q, users) => '#/recherche?' + new URLSearchParams({ ...(q && { q }), ...(users && { type: 'utilisateurs' }) });
+
+/** Choisit ce qu'on cherche : des films ou des utilisateurs. Absent tant que Nexus n'a pas de serveur pour les profils. */
+function seekSwitch(q, users) {
+  if (!S.config.profiles) return null;
+  const n = h('span.n');
+  if (q.length > 1) people(q).then((list) => { n.textContent = list.length >= 24 ? '24+' : list.length; }).catch(() => {});
+  const go = (to) => { if (to === users) return; history.replaceState(history.state, '', searchUrl(q, to)); current = location.hash; scrollTo(0, 0); render(); };
+  return h('div.search-for', { role: 'group', 'aria-label': 'Que veux-tu chercher ?' },
+    h('button', { type: 'button', 'aria-pressed': String(!users), onclick: () => go(false) }, 'Films'),
+    h('button', { type: 'button', 'aria-pressed': String(users), onclick: () => go(true) }, 'Utilisateurs', n));
+}
+async function searchUsers(my, q) {
+  const show = (...body) => fill(page, h('div.results.users', h('header.page-head', h('h1', q ? `« ${q} »` : 'Trouver un utilisateur'), seekSwitch(q, true)), body));
+  if (q.length < 2) { show(h('p.dim', 'Écris au moins 2 lettres de son pseudo ou de son nom dans la barre de recherche. Seules les personnes qui ont rendu leur profil visible apparaissent ici.')); setTimeout(() => { if (my === route) $('#q').focus({ preventScroll: true }); }); return; }
+  if (!page.querySelector('.results.users')) show(h('p.dim', 'Je cherche…'));
+  try {
+    const list = await people(q);
+    if (my === route) show(list.length ? h('div.members', list.map(memberCard)) : empty(`Aucun utilisateur pour « ${q} »`, 'Vérifie le pseudo, ou demande à cette personne si son profil est visible.'));
+  } catch (e) { if (my === route) show(failure(e, () => render())); }
+}
 async function search(my, params) {
   const q = params.get('q') || '';
   if ($('#q') !== document.activeElement) $('#q').value = q;
-  if (!page.querySelector('.results')) fill(page, h('div.results', skeleton()));
+  if (wantsUsers(params)) return searchUsers(my, q.trim());
+  if (q.trim().length < 2 && S.config.profiles) { fill(page, h('div.results', h('header.page-head', h('h1', 'Rechercher un film'), seekSwitch(q, false)), h('p.dim', 'Écris un titre dans la barre de recherche.'))); return; }
+  if (!page.querySelector('.results:not(.users)')) fill(page, h('div.results', S.config.profiles && h('header.page-head', h('h1', `« ${q} »`), seekSwitch(q, false)), skeleton()));
   let r, provs;
   try { [r, provs] = await Promise.all([remember('q:' + q.toLowerCase(), () => api('search?q=' + encodeURIComponent(q))), remember('providers', () => api('providers'), 1e9).catch(() => ({ providers: S.config.known }))]); } catch (e) { if (my === route) fill(page, h('div.results', failure(e, () => render()))); return; }
   if (my !== route) return;
-  const folk = S.config.profiles && h('div', { hidden: true });
-  if (folk) people(q).then((list) => { if (list.length) { folk.hidden = false; fill(folk, h('section.folk', h('h2', 'Profils'), h('div.members', list.slice(0, 3).map(memberCard)), list.length > 3 && h('a.btn', { href: '#/profils?q=' + encodeURIComponent(q) }, 'Voir tous les profils'))); } }).catch(() => {});
-  if (!r.films.length && !r.files.length) { fill(page, h('div.results', folk, empty(`Aucun film pour « ${q} »`, 'Vérifie l\'orthographe, ou essaie avec le titre original.'))); return; }
+  if (!r.films.length && !r.files.length) { fill(page, h('div.results', S.config.profiles && h('header.page-head', h('h1', `« ${q} »`), seekSwitch(q, false)), empty(`Aucun film pour « ${q} »`, 'Vérifie l\'orthographe, ou essaie avec le titre original.'))); return; }
 
   const filter = (r.filter ??= new Set()); // vide = tout ; sinon plateformes cochées, et/ou « disque »
   const topBox = h('div');
@@ -422,9 +444,8 @@ async function search(my, params) {
     [['tout', 'Tout'], ['applis', 'Mes applis'], ...S.config.services.map((k) => provs.providers.find((p) => p.key === k)).filter(Boolean).map((p) => [p.key, p.name]), S.library.length > 0 && ['disque', 'Mon disque']].filter(Boolean)
       .map(([k, t]) => h('button.chip', { type: 'button', 'data-key': k, 'aria-pressed': String(k === 'tout'), onclick: () => choose(k) }, t)));
   fill(page, h('div.results',
-    h('header.page-head', h('h1', `« ${q} »`), chips),
+    h('header.page-head', h('h1', `« ${q} »`), seekSwitch(q, false), chips),
     r.offline && h('p.dim', 'Pas de connexion : je n\'affiche que les films de ton disque.'),
-    folk,
     topBox, r.files.length > 0 && h('section', h('h2', 'Fichiers sur ton disque'), h('ul.files', r.files.map(fileRow))), box, none));
   if (filter.size) sync();
   if (r.pages > (r.page || 1)) endless(my, box, r.pages, (p) => api(`search?q=${encodeURIComponent(q)}&page=${p}`), (more, p) => {
@@ -623,7 +644,7 @@ async function profile(my, params) {
   const lb = h('button.btn', { type: 'button', onclick: () => letterboxd() }, icon('down'), 'Importer de Letterboxd');
   fill(page,
     h('header.profile' + (S.profile.banner ? '.with-banner' : ''), S.profile.banner && h('div.banner', bannerImg()), h('div.who', avatar, h('div', h('div.name-line', h('h1', S.profile.name || 'Mon profil'), S.profile.tag && tagPill(S.profile.tag, S.profile.tagColor)), h('p.dim', `${plural(films.length, 'film')} ${films.length > 1 ? 'vus' : 'vu'} · ${S.list.length} dans ma liste`)),
-      h('div.actions', h('button.btn', { type: 'button', onclick: editProfile }, icon('edit'), 'Modifier'), S.config.profiles && [shareButton(), h('a.btn', { href: '#/profils' }, icon('search'), 'Trouver un profil')], films.length > 0 && lb))),
+      h('div.actions', h('button.btn', { type: 'button', onclick: editProfile }, icon('edit'), 'Modifier'), S.config.profiles && [shareButton(), h('a.btn', { href: searchUrl('', true) }, icon('search'), 'Trouver un utilisateur')], films.length > 0 && lb))),
     cups.shelf,
     h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
     view === 'vus' ? (films.length ? h('div.all-seen', grid(ordered(films).map((f) => card(f, sort.by === 'date' ? { sub: `Vu le ${day(f.at)}` } : {}))))
@@ -728,7 +749,7 @@ function editProfile() {
 }
 
 /* ---------- profils visibles ---------- */
-const people = async (q) => (await api('membres?q=' + encodeURIComponent(q))).membres;
+const people = (q) => remember('gens:' + q.toLowerCase(), async () => (await api('membres?q=' + encodeURIComponent(q))).membres, 30_000);
 const memberName = (p) => p.name || '@' + p.pseudo;
 function memberFace(p) {
   const plain = () => h('span', memberName(p).replace('@', '')[0].toUpperCase());
@@ -759,25 +780,6 @@ function share(s) {
     h('section', h('h3', 'Pseudo'), pseudo, h('p.dim', '3 à 20 lettres sans accent, chiffres ou « _ ».')),
     h('section', h('h3', 'Ce que les autres voient'), h('div.shows', boxes.map(([, b, t]) => h('label', b, t))), h('p.dim', 'Ton nom, ton tag, ta photo et ta bannière sont toujours montrés. Tes notes, tes dates de visionnage et les fichiers de ton ordinateur ne sont jamais envoyés.')),
     h('div.actions', go, s.pseudo && h('button.btn', { type: 'button', onclick: () => act({ visible: false }, 'Ton profil est privé. Il est effacé du serveur.') }, 'Redevenir privé'))), 'me-dlg');
-}
-
-/** Trouver quelqu'un par son pseudo ou son nom. */
-function findPeople(my, params) {
-  const out = h('div', { role: 'status' }), start = params.get('q') || '';
-  let timer, last = 0;
-  const look = async () => {
-    const q = field.value.trim(), turn = ++last;
-    history.replaceState(history.state, '', '#/profils' + (q ? '?q=' + encodeURIComponent(q) : '')); current = location.hash;
-    if (q.length < 2) return fill(out, h('p.dim', 'Écris au moins 2 lettres. Seules les personnes qui ont rendu leur profil visible apparaissent ici.'));
-    try {
-      const list = await people(q);
-      if (my === route && turn === last) fill(out, list.length ? h('div.members', list.map(memberCard)) : empty(`Aucun profil pour « ${q} »`, 'Vérifie le pseudo, ou demande à cette personne si son profil est visible.'));
-    } catch (e) { if (my === route && turn === last) fill(out, failure(e, look)); }
-  };
-  const field = h('input.field', { type: 'search', value: start, maxLength: 40, placeholder: 'Pseudo ou nom', 'aria-label': 'Pseudo ou nom', autocomplete: 'off', spellcheck: false, oninput: () => { clearTimeout(timer); timer = setTimeout(look, 280); } });
-  fill(page, h('header.page-head', h('h1', 'Trouver un profil')), h('form.find-people', { onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); look(); } }, field), out);
-  look();
-  field.focus({ preventScroll: true });
 }
 
 /** Le profil de quelqu'un d'autre : mêmes rubriques que le mien, sans rien pouvoir changer. */
@@ -992,6 +994,8 @@ async function render(keepScroll) {
   $('#back').hidden = !name;
   for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   if (name !== 'recherche' && $('#q') !== document.activeElement) $('#q').value = '';
+  $('#q').placeholder = !S.config?.profiles ? 'Rechercher un film' : name === 'recherche' && wantsUsers(params) ? 'Rechercher un utilisateur' : 'Film ou utilisateur';
+  $('#q').setAttribute('aria-label', $('#q').placeholder);
   stopPlayer?.(); stopPlayer = null;
   try {
     if (!name) await home(my);
@@ -1004,7 +1008,6 @@ async function render(keepScroll) {
     else if (name === 'categories') await categories(my, params);
     else if (name === 'profil') await profile(my, params);
     else if (name === 'trophees') await trophyPage(my, params);
-    else if (name === 'profils' && S.config.profiles) findPeople(my, params);
     else if (name === 'membre' && S.config.profiles) await member(my, id, params);
     else if (name === 'reglages') await settings(my);
     else if (name === 'lecture') stopPlayer = openPlayer(page, id, { leave: leavePlayer });
@@ -1047,7 +1050,7 @@ addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); i
 addEventListener('mousedown', (e) => { if (e.button === 3) e.preventDefault(); });
 
 let typingTimer;
-const goSearch = () => { const q = $('#q').value.trim(); if (q.length > 1) { const to = '#/recherche?q=' + encodeURIComponent(q); if (location.hash.startsWith('#/recherche')) { history.replaceState(history.state, '', to); current = location.hash; scrollTo(0, 0); render(); } else location.hash = to; } };
+const goSearch = () => { const q = $('#q').value.trim(); if (q.length > 1) { const here = location.hash.startsWith('#/recherche'), to = searchUrl(q, here && wantsUsers(new URLSearchParams(location.hash.split('?')[1]))); if (here) { history.replaceState(history.state, '', to); current = location.hash; scrollTo(0, 0); render(); } else location.hash = to; } };
 $('#q').addEventListener('input', () => { clearTimeout(typingTimer); typingTimer = setTimeout(goSearch, 280); });
 $('#search').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typingTimer); goSearch(); });
 addEventListener('keydown', (e) => {

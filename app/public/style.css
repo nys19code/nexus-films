@@ -477,10 +477,12 @@ button.spot:hover { filter: brightness(1.14); }
 .member .txt .name-line { display: flex; gap: 4px 10px; }
 .member .txt .tag { display: inline-block; width: auto; color: var(--tag-fg); }
 .member b { color: var(--text); font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
-.folk { margin-bottom: 34px; }
-.folk h2 { margin-bottom: 14px; }
-.folk .btn { margin-top: 14px; }
-.find-people { max-width: 520px; margin-bottom: 26px; }
+.search-for { display: inline-flex; padding: 4px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); }
+.search-for button { border: 0; background: none; display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 17px; border-radius: 99px; color: var(--soft); }
+.search-for button:hover { color: var(--text); }
+.search-for button[aria-pressed="true"] { background: var(--text); color: #080808; font-weight: 600; }
+.search-for .n { opacity: .6; font-variant-numeric: tabular-nums; }
+.search-for .n:empty { display: none; }
 .shows { display: flex; flex-wrap: wrap; gap: 10px 24px; }
 .shows label { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
 .shows input { width: 18px; height: 18px; accent-color: #fff; }
