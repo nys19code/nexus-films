@@ -12,3 +12,4 @@ outils/trophees/*.png
 !outils/trophees/marvel.png
 __pycache__/
 *.log
+serveur/donnees/

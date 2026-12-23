@@ -83,7 +83,7 @@ class MainWindow : Form
         Shown += async delegate
         {
             string error = null;
-            try { await Start(); } catch (Exception e) { error = e.Message; Log(e.ToString()); }
+            try { await Start(); } catch (Exception e) { if (IsDisposed || Disposing) return; error = e.Message; Log(e.ToString()); } // fermée pendant le démarrage : rien à signaler
             if (error != null) { MessageBox.Show(this, error, "Nexus Films", MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); }
         };
     }

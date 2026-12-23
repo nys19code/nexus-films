@@ -13,6 +13,7 @@ import { readExport } from './lib/letterboxd.js';
 import { Taste } from './lib/gouts.js';
 import { GENRES } from './lib/genres.js';
 import { Trophies } from './lib/trophees.js';
+import { Membres } from './lib/membres.js';
 import { Media } from './lib/media.js';
 import { MAC, diskRoot } from './lib/systeme.js';
 
@@ -34,7 +35,12 @@ const clients = new Set();
 const notify = (event, data) => { for (const c of clients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
 
 const tmdb = new Tmdb(config);
-try { tmdb.shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'defaut.json'), 'utf8')).tmdbKey; } catch { /* version du projet : la clé est dans data/config.json */ }
+let nexusServer = ''; // serveur de Nexus : catalogue sans clé et profils visibles
+try {
+  const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'defaut.json'), 'utf8'));
+  tmdb.shipped = d.tmdbKey;
+  nexusServer = d.serveur;
+} catch { /* version du projet : la clé est dans data/config.json */ }
 const links = new Links(path.join(DATA, 'links.json'), config, state);
 const library = new Library(path.join(DATA, 'library.json'), config, tmdb, notify);
 const media = new Media(path.join(DATA, 'cache'));
@@ -66,8 +72,13 @@ function localFile(fid) {
   if (!fs.existsSync(f.path)) throw new HttpError(410, 'Le disque de ce film n\'est pas branché, ou le fichier a été déplacé.');
   return f;
 }
+nexusServer = String(process.env.NEXUS_SERVEUR || config.data.serveur || nexusServer || '').replace(/\/+$/, '');
+if (!/^https:\/\/[\w.-]+(:\d+)?$|^http:\/\/127\.0\.0\.1:\d+$/.test(nexusServer)) nexusServer = '';
+if (nexusServer) tmdb.shippedRelay = nexusServer + '/tmdb';
 const PHOTO = path.join(DATA, 'profil.jpg'), BANNER = path.join(DATA, 'banniere.jpg');
 const jpeg = async (req, max) => { const b = await bytes(req, max); if (b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new HttpError(400, 'Cette image n\'est pas lisible.'); return b; };
+const membres = new Membres({ server: nexusServer, state, store: new JsonStore(path.join(DATA, 'partage.json'), {}), photo: PHOTO, banner: BANNER });
+{ const save = state.save.bind(state); state.save = () => { save(); membres.changed(); }; } // mon profil visible suit mes changements
 /** Photos proposées : toutes les images du dossier assets/profils, dans l'ordre des noms. */
 const avatars = async () => (await fsp.readdir(new URL('./public/assets/profils/', import.meta.url)).catch(() => [])).filter((f) => /^[\w-]+\.jpg$/.test(f)).sort();
 /** Affiche et titre d'un film vu, gardés sur le disque pour afficher le profil sans attendre. */
@@ -170,7 +181,7 @@ const api = {
       welcome: !config.data.welcomed && !state.data.profile.name && !Object.keys(state.data.seen).length, // premier lancement chez quelqu'un
       country: new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).region || '', // pays réglé dans Windows
       system: MAC ? 'mac' : 'windows',
-      hasKey: tmdb.hasKey, region: config.data.region, services: config.data.services, autoFolders: config.data.autoFolders,
+      profiles: !!nexusServer, catalogue: config.data.tmdbKey ? 'perso' : tmdb.key ? 'nexus' : tmdb.relay ? 'relais' : '', region: config.data.region, services: config.data.services, autoFolders: config.data.autoFolders,
       folders: folders.map((f) => ({ ...f, count: Object.values(library.files).filter((x) => x.path.toLowerCase().startsWith((f.real || f.path).toLowerCase())).length })),
       known: SERVICES.map(({ key, name, color, fg, bg }) => ({ key, name, color, fg, bg, logo: `/assets/logos/${key}.svg` })),
       ffmpeg: (await media.ready, media.ffmpeg), scanning: !!library.scanning,
@@ -310,7 +321,7 @@ const api = {
     return { films: films.sort((a, b) => b.at - a.at) };
   },
   'POST profile': async (_, req) => {
-    const b = await body(req);
+    const b = await body(req), before = state.data.profile;
     if (typeof b.name === 'string') state.data.profile = { ...state.data.profile, name: b.name.trim().replace(/\s+/g, ' ').slice(0, 40) };
     if (typeof b.avatar === 'string') { // une photo proposée ne remplace pas la mienne : elle passe seulement devant
       if (b.avatar && !(await avatars()).includes(b.avatar)) throw new HttpError(400, 'Cette photo n\'existe plus.');
@@ -328,7 +339,21 @@ const api = {
     if (Array.isArray(b.trophies)) state.data.profile = { ...state.data.profile, trophies: [...new Set(b.trophies)].filter((id) => state.data.trophies?.[id]).slice(0, 3) }; // vitrine : trois trophées gagnés au plus
     if (/^[a-z]{3,10}$/.test(b.tagColor)) state.data.profile = { ...state.data.profile, tagColor: b.tagColor };
     state.save();
+    if (b.name !== undefined || b.tag !== undefined) try { await membres.check(); } catch (e) { // refusé par le serveur : on garde l'ancien
+      state.data.profile = { ...state.data.profile, name: before.name, tag: before.tag, tagColor: before.tagColor }; state.save(); throw e;
+    }
     return { profile: state.data.profile };
+  },
+  'GET partage': async () => membres.status(),
+  'POST partage': async (_, req) => {
+    const b = await body(req);
+    if (b.visible === false) return membres.hide();
+    await trophies.get(state.data.seen, state.data.trophies ||= {}).catch(() => {}); // trophées à jour avant de les montrer
+    return membres.publish(b);
+  },
+  'GET membres': async (url) => {
+    const q = (url.searchParams.get('q') || '').trim();
+    return { membres: q.length > 1 && nexusServer ? await membres.search(q) : [] };
   },
   'POST photo': async (_, req) => { // l'interface envoie toujours un petit JPEG carré
     await fsp.writeFile(PHOTO, await jpeg(req, 3_000_000));
@@ -410,6 +435,7 @@ const api = {
 
 /* Routes avec identifiant : /api/<nom>/<id>/<suite> */
 const apiId = {
+  'GET membre': async ([name]) => membres.read(name),
   'GET film': async ([id]) => {
     const film = await tmdb.film(num(id));
     const { providers, ...rest } = film;
@@ -475,6 +501,11 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(b);
   }
+  if (parts[0] === 'membres' && parts.length === 3) { // photo ou bannière d'un autre profil
+    const b = await membres.picture(parts[1], parts[2]);
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(b);
+  }
   if (parts[0] === 'ouvrir' && parts.length === 3) { // /ouvrir/<film>/<appli> : redirige vers la plateforme
     const film = await tmdb.film(num(parts[1]));
     const p = [...(film.providers?.flatrate || []), ...(film.providers?.free || []), ...(film.providers?.ads || []), ...(film.providers?.rent || []), ...(film.providers?.buy || [])].find((x) => providerKey(x) === parts[2]);
@@ -525,10 +556,25 @@ server.on('listening', () => {
   port = server.address().port;
   console.log(IN_APP ? `PRET ${port}` : `Nexus Films : http://localhost:${port}/`);
   library.scan();
+  membres.changed(10_000);
   if (IN_APP) setTimeout(() => { fillDates(); Promise.resolve(forYou()).catch(() => {}).then(() => trophies.get(state.data.seen, state.data.trophies ||= {})).catch(() => {}); }, 4000).unref(); // « Pour vous » prêt avant qu'on l'ouvre
 });
 server.listen(port, '127.0.0.1');
 setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25_000).unref();
-if (IN_APP) process.stdin.on('end', stop).on('error', stop).resume(); // la fenêtre est fermée : on s'arrête aussi
+// La fenêtre est fermée : on s'arrête aussi, pour ne rien laisser tourner en arrière-plan.
+if (IN_APP) {
+  process.stdin.on('end', stop).on('error', stop).resume();
+  const parent = process.ppid;
+  const orphan = () => { try { process.kill(parent, 0); return process.ppid !== parent; } catch (e) { return e.code !== 'EPERM'; } };
+  let opened = false, empty = 0;
+  setInterval(() => {
+    if (orphan()) return stop(); // la fenêtre a planté ou a été tuée
+    if (!MAC) return;
+    // Mac : plus aucune page ouverte depuis 20 secondes (utile aussi quand Nexus s'est ouvert dans le navigateur).
+    opened ||= clients.size > 0;
+    empty = opened && !clients.size ? empty + 1 : 0;
+    if (empty >= 10) { try { process.kill(parent); } catch { /* déjà fermée */ } stop(); }
+  }, 2000).unref();
+}
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

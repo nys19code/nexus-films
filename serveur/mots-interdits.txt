@@ -1,0 +1,110 @@
+# Mots refusés dans les pseudos, les noms et les tags. Une ligne par mot, sans accent ni majuscule.
+#   mot          refusé partout, même au milieu d'un autre mot
+#   =mot         refusé seulement s'il est seul (avec ou sans s à la fin)
+#   mot mot      refusé si ces mots se suivent, collés ou séparés ;  a|b = l'un ou l'autre
+#   !mot         accepté quand même
+#   ~règle       expression régulière, pour les cas délicats
+# Après un changement : sudo systemctl restart nexus-films
+
+# --- nazisme et terrorisme
+~(?<!ashke)nazi(?![amrfhkl])
+hitler
+himmler
+goebbels
+mein kampf
+siegheil
+sieg heil
+=heil
+gestapo
+waffen
+swastika
+croix gammee|gammees
+troisieme|3e|3eme|third|quatrieme|4e reich
+auschwitz
+chambre|chambres a gaz
+race superieure|aryenne
+=aryen
+suprematie|pouvoir blanche|blanc
+white power|supremacy
+=kkk
+ku klux klan
+=daesh
+ben laden
+vive petain
+
+# --- racisme et antisémitisme
+bougnoul
+bamboula
+youpin
+=youtre
+=bicot
+=crouille
+=negre
+=negro
+negresse
+=niakoue
+niakwe
+chinetoque
+=chintok
+nigger
+nigga
+=chink
+=gook
+=paki
+wetback
+sale|sales juif|juive|arabe|noir|noire|noirs|blanc|blanche|musulman|musulmane|chinois|turc|africain|africaine|rom|gitan|gitane|etranger|immigre|migrant|asiatique|juifs|arabes|musulmans|roms|gitans|etrangers|immigres|migrants
+mort|mortaux|tuer|gazer aux|les|tous juifs|arabes|noirs|blancs|musulmans|gays|femmes|homos|trans|roms|gitans|asiatiques|chretiens|immigres|etrangers|migrants|feministes|pd|pedes
+kill all jews|women|blacks|gays|muslims
+
+# --- sexisme et homophobie
+~(?<!de|re|dis|com|im|am|sup)pute(?![arl])
+~(?<![a-z])putes?(?![a-z])
+salope
+connasse
+pouffiasse
+poufiasse
+=petasse
+grognasse
+femme|femmes a|en la cuisine
+retourne|retournez a la cuisine
+=slut
+=whore
+=bitch
+=cunt
+=pd
+=pede
+=tapette
+=tafiole
+tarlouze
+tantouze
+=gouine
+enculade
+faggot
+=fag
+=tranny
+sale|sales gay|pd|lesbienne|homo|trans|femme|gays|lesbiennes|homos|femmes
+
+# --- insultes et violences sexuelles
+connard
+=conard
+encule
+=enfoire
+=batard
+=fdp
+fils de pute|chien
+nique|nik|nike ta|sa|leur mere|race|mort|soeur|daronne
+=mongolien
+=triso
+violeur
+=viol
+rapist
+pedophile
+pedocriminel
+=pedo
+=porno
+
+# --- acceptés quand même : titres, prénoms, lieux
+!salopette
+!orfeu negro
+!rio negro
+!negresco

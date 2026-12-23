@@ -467,3 +467,21 @@ button.spot:hover { filter: brightness(1.14); }
   .vol { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .hero.fade :is(.back, .hero-body) { animation: none !important; } *, ::before { animation-duration: 2s !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---------- profils des autres ---------- */
+.members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.member { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; gap: 16px; padding: 14px 18px 14px 14px; border-radius: 18px; background: var(--panel); }
+.member:hover { background: var(--raise); }
+.member .avatar { width: 68px; height: 68px; font-size: 26px; }
+.member .txt { display: grid; gap: 3px; min-width: 0; color: var(--dim); font-size: 14px; }
+.member .txt .name-line { display: flex; gap: 4px 10px; }
+.member .txt .tag { display: inline-block; width: auto; color: var(--tag-fg); }
+.member b { color: var(--text); font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.folk { margin-bottom: 34px; }
+.folk h2 { margin-bottom: 14px; }
+.folk .btn { margin-top: 14px; }
+.find-people { max-width: 520px; margin-bottom: 26px; }
+.shows { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.shows label { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
+.shows input { width: 18px; height: 18px; accent-color: #fff; }
+div.cup-tile.got:hover { filter: none; }

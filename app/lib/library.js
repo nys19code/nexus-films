@@ -128,7 +128,7 @@ export class Library {
     this.store.save();
     this.notify('library', { scanning: true });
 
-    if (!this.tmdb.hasKey) return;
+    if (!this.tmdb.ready) return;
     const todo = Object.values(files).filter((f) => !f.film && !f.manual && !f.tried && !f.episode);
     let done = 0;
     await Promise.all(Array.from({ length: 5 }, async () => {

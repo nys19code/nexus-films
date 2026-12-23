@@ -8,8 +8,10 @@ const MIME = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.
 const TEXT_SUBS = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text']);
 const LANG = { fre: 'Français', fra: 'Français', fr: 'Français', eng: 'Anglais', en: 'Anglais', dut: 'Néerlandais', nld: 'Néerlandais', nl: 'Néerlandais', ger: 'Allemand', deu: 'Allemand', de: 'Allemand', spa: 'Espagnol', es: 'Espagnol', ita: 'Italien', it: 'Italien', jpn: 'Japonais', ja: 'Japonais', kor: 'Coréen', ko: 'Coréen', por: 'Portugais', pt: 'Portugais' };
 
+const helpers = new Set(); // ffmpeg et ffprobe en cours : arrêtés avec Nexus
 const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
-  execFile(cmd, args, { windowsHide: true, maxBuffer: 64 * 1048576, ...opts }, (e, out) => (e ? reject(e) : resolve(out)));
+  const p = execFile(cmd, args, { windowsHide: true, maxBuffer: 64 * 1048576, ...opts }, (e, out) => { helpers.delete(p); if (e) reject(e); else resolve(out); });
+  helpers.add(p);
 });
 
 export class Media {
@@ -179,7 +181,7 @@ export class Media {
     });
   }
 
-  stopAll() { for (const p of this.active) p.kill(); }
+  stopAll() { for (const p of [...this.active, ...helpers]) p.kill(); }
 }
 
 function decodeText(buf) {

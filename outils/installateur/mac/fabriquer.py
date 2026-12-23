@@ -51,8 +51,10 @@ def build():
     src = [ROOT / 'app/server.js', *(ROOT / 'app/lib').rglob('*'), *(ROOT / 'app/public').rglob('*')]
     for f in src:
         if f.is_file(): files[app + 'Resources/app/' + f.relative_to(ROOT / 'app').as_posix()] = f.read_bytes()
-    key = json.loads((ROOT / 'data/config.json').read_text('utf-8'))['tmdbKey']
-    files[app + 'Resources/app/defaut.json'] = json.dumps({'tmdbKey': key}).encode()
+    # Avec un serveur Nexus (« serveur » dans data/config.json), la clé TMDB n'est pas livrée : seule l'adresse du serveur l'est.
+    config = json.loads((ROOT / 'data/config.json').read_text('utf-8')); server = config.get('serveur')
+    files[app + 'Resources/app/defaut.json'] = json.dumps({'serveur': server} if server else {'tmdbKey': config['tmdbKey']}).encode()
+    print(f'Sans clé TMDB, avec le serveur {server}' if server else 'Avec la clé TMDB : à donner seulement à des amis')
     files['Lisez-moi.txt'] = (HERE / 'Lisez-moi.txt').read_bytes()
     now = time.localtime()[:6]
     OUT.parent.mkdir(exist_ok=True)

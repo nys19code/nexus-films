@@ -22,14 +22,22 @@ function fenetre(url, icone) {
   try { $.NSProcessInfo.processInfo.processName = 'Nexus Films'; } catch (e) { /* seulement le nom dans le menu */ }
   try { app.applicationIconImage = $.NSImage.alloc.initWithContentsOfFile(icone); } catch (e) { /* icône par défaut */ }
 
-  ObjC.registerSubclass({
-    name: 'NexusDelegue',
-    protocols: ['NSWindowDelegate'],
-    methods: { // fermer la fenêtre quitte Nexus
-      'windowWillClose:': function (note) { $.NSApplication.sharedApplication.terminate(null); },
-    },
-  });
-  garde.delegue = $.NexusDelegue.alloc.init;
+  // Fermer la fenêtre quitte Nexus, au lieu de le laisser ouvert dans le Dock.
+  const quitter = function (note) { $.NSApplication.sharedApplication.terminate(null); };
+  try {
+    ObjC.registerSubclass({
+      name: 'NexusDelegue',
+      methods: {
+        'windowWillClose:': { types: ['void', ['id']], implementation: quitter },
+        'applicationShouldTerminateAfterLastWindowClosed:': { types: ['bool', ['id']], implementation: function (app) { return true; } },
+      },
+    });
+    garde.delegue = $.NexusDelegue.alloc.init;
+  } catch (e) {
+    ObjC.registerSubclass({ name: 'NexusDelegue2', protocols: ['NSWindowDelegate'], methods: { 'windowWillClose:': quitter } });
+    garde.delegue = $.NexusDelegue2.alloc.init;
+  }
+  app.delegate = garde.delegue;
 
   const barre = $.NSMenu.alloc.init;
   menu(barre, 'Nexus Films', [['Masquer Nexus', 'hide:', 'h'], [], ['Quitter Nexus', 'terminate:', 'q']]);
