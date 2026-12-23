@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101116">
+<title>Nexus Films</title>
+<link rel="icon" href="/assets/icone.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<header class="nav" id="nav">
+  <button class="back-btn" id="back" type="button" hidden aria-label="Retour" title="Retour (Alt + ←)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4.5M11 5l-7 7 7 7"/></svg></button>
+  <a class="brand" href="#/" aria-label="Nexus Films, accueil"><img src="/assets/icone.png" alt="" width="30" height="30"><span>Nexus <b>Films</b></span></a>
+  <nav class="tabs" aria-label="Navigation principale">
+    <a href="#/" data-tab="accueil">Accueil</a>
+    <a href="#/pour-vous" data-tab="pour-vous">Pour vous</a>
+    <a href="#/categories" data-tab="categories">Catégories</a>
+    <a href="#/parcourir" data-tab="parcourir">Parcourir</a>
+    <a href="#/fichiers" data-tab="fichiers">Sur mon disque</a>
+    <a href="#/liste" data-tab="liste">Ma liste</a>
+  </nav>
+  <form class="search" id="search" role="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input id="q" type="search" placeholder="Rechercher un film" aria-label="Rechercher un film" autocomplete="off" spellcheck="false" maxlength="120">
+  </form>
+  <a class="gear" href="#/reglages" data-tab="reglages" aria-label="Réglages" title="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></a>
+  <a class="me" id="me" href="#/profil" data-tab="profil" aria-label="Mon profil"></a>
+</header>
+<div class="dragstrip" aria-hidden="true"></div>
+<main id="page" tabindex="-1"></main>
+<div id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

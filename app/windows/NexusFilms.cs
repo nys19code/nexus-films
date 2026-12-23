@@ -1,0 +1,411 @@
+// Nexus Films : fenêtre Windows. Démarre le moteur local (node), affiche l'interface avec WebView2,
+// et ouvre Netflix, Disney+, etc. là où l'utilisateur est déjà connecté.
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Nexus Films")]
+[assembly: AssemblyProduct("Nexus Films")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+static class Program
+{
+    public static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
+    public static readonly string App = Path.Combine(Home, "app");
+    public static readonly string Data = Environment.GetEnvironmentVariable("NEXUS_DATA") ?? Path.Combine(Home, "data");
+
+    [STAThread]
+    static void Main()
+    {
+        // Les bibliothèques sont rangées dans app\windows, pas à côté de l'exe.
+        AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
+        {
+            string p = Path.Combine(App, "windows", new AssemblyName(e.Name).Name + ".dll");
+            return File.Exists(p) ? Assembly.LoadFrom(p) : null;
+        };
+        bool first;
+        using (new Mutex(true, "NexusFilms" + (Environment.GetEnvironmentVariable("NEXUS_DATA") == null ? "" : ".Essai"), out first))
+        {
+            if (!first) { Native.ShowOther(); return; }
+            Native.SetProcessDpiAwarenessContext((IntPtr)(-4));
+            Native.SetCurrentProcessExplicitAppUserModelID("Nexus.Films");
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Run();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Run() { Application.Run(new MainWindow()); }
+}
+
+class MainWindow : Form
+{
+    static readonly Color Back = Color.FromArgb(16, 17, 22); // même couleur que le fond de l'interface
+    readonly WebView2 view = new WebView2();
+    readonly string boundsFile = Path.Combine(Program.Data, "fenetre.txt");
+    Process engine;
+    string origin;
+    bool wasMaximized, fullScreen, placing;
+    readonly PictureBox logo = new PictureBox();
+    Rectangle normalBounds;
+
+    public MainWindow()
+    {
+        Text = "Nexus Films";
+        BackColor = Back;
+        // Le fichier contient toutes les tailles : la barre des tâches prend la bonne, sans flou.
+        try { Icon = new Icon(Path.Combine(Program.App, "windows", "icone.ico"), SystemInformation.IconSize); }
+        catch (Exception) { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+        MinimumSize = new Size(560, 460);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        RestoreBounds_();
+        view.Dock = DockStyle.Fill;
+        view.DefaultBackgroundColor = Back;
+        view.Visible = false;
+        Controls.Add(view);
+        logo.Dock = DockStyle.Fill;
+        logo.SizeMode = PictureBoxSizeMode.CenterImage;
+        try { logo.Image = Image.FromStream(new MemoryStream(File.ReadAllBytes(Path.Combine(Program.App, "public", "assets", "icone.png")))); } catch (IOException) { }
+        Controls.Add(logo); // visible pendant le démarrage
+        Shown += async delegate
+        {
+            string error = null;
+            try { await Start(); } catch (Exception e) { error = e.Message; Log(e.ToString()); }
+            if (error != null) { MessageBox.Show(this, error, "Nexus Films", MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); }
+        };
+    }
+
+    static void Log(string text) { try { File.AppendAllText(Path.Combine(Program.Data, "erreurs.txt"), DateTime.Now + "  " + text + "\r\n"); } catch (IOException) { } }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int dark = 1, border = 0x003A3432; // bordure fine gris bleuté (BVR)
+        Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        Native.DwmSetWindowAttribute(Handle, 34, ref border, 4);
+        Round(true);
+        var m = new Native.Margins { Bottom = 1 };
+        Native.DwmExtendFrameIntoClientArea(Handle, ref m); // garde l'ombre de Windows
+        Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x27); // applique la fenêtre sans barre de titre
+    }
+
+    void Round(bool on) { int corners = on ? 2 : 1; Native.DwmSetWindowAttribute(Handle, 33, ref corners, 4); }
+
+    int Edge { get { return Math.Max(4, 5 * Native.GetDpiForWindow(Handle) / 96); } }
+
+    /// Fenêtre sans barre de titre : l'interface occupe tout, mais Windows garde l'ombre, l'ancrage et les animations.
+    protected override void WndProc(ref Message m)
+    {
+        const int NcCalcSize = 0x83, NcHitTest = 0x84, NcActivate = 0x86, PosChanged = 0x47;
+        if (m.Msg == NcCalcSize && m.WParam != IntPtr.Zero)
+        {
+            if (Native.IsZoomed(Handle))
+            {
+                // Agrandie, une fenêtre Windows déborde de l'écran de l'épaisseur de son cadre : on compense.
+                uint dpi = (uint)Native.GetDpiForWindow(Handle);
+                int f = Native.GetSystemMetricsForDpi(32, dpi) + Native.GetSystemMetricsForDpi(92, dpi);
+                var r = (Native.Rect)Marshal.PtrToStructure(m.LParam, typeof(Native.Rect));
+                r.Left += f; r.Top += f; r.Right -= f; r.Bottom -= f;
+                if (Native.TaskbarAutoHides()) r.Bottom -= 2; // laisse passer la souris pour faire remonter la barre des tâches
+                Marshal.StructureToPtr(r, m.LParam, false);
+            }
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        if (m.Msg == NcActivate) m.LParam = (IntPtr)(-1); // Windows ne redessine pas l'ancienne barre
+        bool before = placing; // les messages s'imbriquent : seul le premier lève la protection
+        if (m.Msg == PosChanged) placing = true;
+        try { base.WndProc(ref m); } finally { placing = before; }
+        if (m.Msg == NcHitTest && WindowState == FormWindowState.Normal && !fullScreen)
+        {
+            var p = PointToClient(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
+            int e = Edge, c = e * 3;
+            bool l = p.X < e, r = p.X >= ClientSize.Width - e, t = p.Y < e, b = p.Y >= ClientSize.Height - e;
+            if (!(l || r || t || b)) return;
+            bool nl = p.X < c, nr = p.X >= ClientSize.Width - c, nt = p.Y < c, nb = p.Y >= ClientSize.Height - c;
+            m.Result = (IntPtr)(nt && nl ? 13 : nt && nr ? 14 : nb && nl ? 16 : nb && nr ? 17 : l ? 10 : r ? 11 : t ? 12 : 15);
+        }
+    }
+
+    /// Quand on rétablit la fenêtre, WinForms rajoute l'épaisseur d'une barre de titre qui n'existe plus : on garde la taille donnée par Windows.
+    protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
+    {
+        if (!placing) base.SetBoundsCore(x, y, width, height, specified);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (!IsHandleCreated || WindowState == FormWindowState.Minimized) return;
+        bool flat = fullScreen || WindowState == FormWindowState.Maximized;
+        var pad = new Padding(flat ? 0 : Edge); // bande invisible qui sert à redimensionner
+        if (Padding != pad) Padding = pad;
+        SendState();
+    }
+
+    void SendState()
+    {
+        if (view.CoreWebView2 != null) view.CoreWebView2.PostWebMessageAsString("etat:" + (WindowState == FormWindowState.Maximized ? "agrandi" : "normal"));
+    }
+
+    async Task Start()
+    {
+        origin = await Task.Run(() => StartEngine());
+        CoreWebView2Environment.SetLoaderDllFolderPath(Path.Combine(Program.App, "windows"));
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { throw new Exception("Il manque le composant « Microsoft Edge WebView2 Runtime ». Il est gratuit sur le site de Microsoft."); }
+        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "affichage"), options);
+        await view.EnsureCoreWebView2Async(env);
+
+        var web = view.CoreWebView2;
+        web.Settings.AreDevToolsEnabled = false;
+        web.Settings.IsStatusBarEnabled = false;
+        web.Settings.IsNonClientRegionSupportEnabled = true; // déplacer la fenêtre par la barre du haut
+        web.Settings.AreDefaultContextMenusEnabled = false;
+        web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        web.Settings.IsPasswordAutosaveEnabled = false;
+        web.Settings.IsGeneralAutofillEnabled = false;
+        web.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; OpenOutside(e.Uri); };
+        web.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
+        {
+            if (!e.Uri.StartsWith(origin, StringComparison.Ordinal)) { e.Cancel = true; OpenOutside(e.Uri); }
+        };
+        web.ContainsFullScreenElementChanged += delegate { FullScreen(web.ContainsFullScreenElement); };
+        web.WebMessageReceived += OnMessage;
+        web.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) view.Reload();
+        };
+        web.NavigationCompleted += delegate { if (!view.Visible) { view.Visible = true; Controls.Remove(logo); view.Focus(); } SendState(); };
+        web.Navigate(origin);
+    }
+
+    /// Démarre node et attend qu'il annonce son port. Il s'arrête tout seul quand cette fenêtre disparaît.
+    string StartEngine()
+    {
+        // Version installée : node et ffmpeg sont livrés dans app\bin. Sinon, ceux du PC.
+        string bin = Path.Combine(Program.App, "bin"), node = Path.Combine(bin, "node.exe");
+        var info = new ProcessStartInfo(File.Exists(node) ? node : "node", "server.js --app")
+        {
+            WorkingDirectory = Program.App, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        info.EnvironmentVariables["NEXUS_DATA"] = Program.Data;
+        if (Directory.Exists(bin)) info.EnvironmentVariables["PATH"] = bin + ";" + info.EnvironmentVariables["PATH"];
+        try { engine = Process.Start(info); }
+        catch (System.ComponentModel.Win32Exception) { throw new Exception("Node.js est introuvable. Installe-le depuis nodejs.org, puis relance Nexus Films."); }
+        string line;
+        while ((line = engine.StandardOutput.ReadLine()) != null)
+        {
+            if (line.StartsWith("PRET ", StringComparison.Ordinal))
+            {
+                Task.Run(() => { while (engine.StandardOutput.ReadLine() != null) { } }); // évite que node se bloque sur une sortie pleine
+                return "http://localhost:" + int.Parse(line.Substring(5)) + "/";
+            }
+        }
+        throw new Exception("Nexus Films n'a pas réussi à démarrer. Relance-le.");
+    }
+
+    void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!e.Source.StartsWith(origin, StringComparison.Ordinal)) return;
+        string m;
+        try { m = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+        if (m == "fenetre:reduire") WindowState = FormWindowState.Minimized;
+        if (m == "fenetre:agrandir") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        if (m == "fenetre:fermer") BeginInvoke((Action)Close);
+        if (m != "choisir-dossier") return;
+        // Hors de l'événement WebView2 : une fenêtre modale y bloquerait l'interface.
+        BeginInvoke((Action)delegate { view.CoreWebView2.PostWebMessageAsString("dossier:" + (FolderPicker.Show(Handle, "Choisis le dossier qui contient tes films") ?? "")); });
+    }
+
+    /// Ouvre une plateforme dans Chrome, sans barre d'adresse, avec le compte déjà connecté.
+    void OpenOutside(string uri)
+    {
+        Uri u;
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out u) || (u.Scheme != "https" && !uri.StartsWith(origin, StringComparison.Ordinal))) return;
+        Task.Run(() =>
+        {
+            string target = uri;
+            if (uri.StartsWith(origin, StringComparison.Ordinal)) target = Resolve(uri);
+            if (target == null) { BeginInvoke((Action)delegate { view.CoreWebView2.PostWebMessageAsString("erreur:Impossible d'ouvrir cette plateforme. Vérifie ta connexion internet."); }); return; }
+            string chrome = DefaultChrome();
+            bool window = chrome != null && uri.StartsWith(origin, StringComparison.Ordinal) && !new Uri(target).Host.EndsWith("google.com", StringComparison.Ordinal);
+            try
+            {
+                if (window) Process.Start(new ProcessStartInfo(chrome, "--start-maximized \"--app=" + new Uri(target).AbsoluteUri + "\"") { UseShellExecute = false });
+                else Process.Start(new ProcessStartInfo(new Uri(target).AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+        });
+    }
+
+    /// Le moteur répond par une redirection vers la plateforme : on lit l'adresse sans la suivre.
+    static string Resolve(string uri)
+    {
+        try
+        {
+            var r = (HttpWebRequest)WebRequest.Create(uri);
+            r.AllowAutoRedirect = false; r.Proxy = null; r.Timeout = 15000;
+            using (var res = (HttpWebResponse)r.GetResponse())
+            {
+                string to = res.Headers["Location"];
+                return to != null && to.StartsWith("https://", StringComparison.Ordinal) ? to : null;
+            }
+        }
+        catch (WebException) { return null; }
+    }
+
+    /// Chrome seulement si c'est le navigateur par défaut : c'est là que les comptes sont connectés.
+    static string DefaultChrome()
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"))
+        {
+            string id = k == null ? null : k.GetValue("ProgId") as string;
+            if (id == null || !id.StartsWith("ChromeHTML", StringComparison.Ordinal)) return null;
+        }
+        var dirs = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData };
+        return dirs.Select(d => Path.Combine(Environment.GetFolderPath(d), @"Google\Chrome\Application\chrome.exe")).FirstOrDefault(File.Exists);
+    }
+
+    void FullScreen(bool on)
+    {
+        if (on)
+        {
+            wasMaximized = WindowState == FormWindowState.Maximized;
+            WindowState = FormWindowState.Normal;
+            normalBounds = Bounds;
+            fullScreen = true;
+            Padding = Padding.Empty;
+            Round(false);
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = Screen.FromControl(this).Bounds;
+            TopMost = true; TopMost = false;
+        }
+        else
+        {
+            fullScreen = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            Round(true);
+            Bounds = normalBounds;
+            Padding = new Padding(Edge);
+            if (wasMaximized) WindowState = FormWindowState.Maximized;
+        }
+    }
+
+    void RestoreBounds_()
+    {
+        var area = Screen.PrimaryScreen.WorkingArea;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = new Rectangle(area.X + area.Width / 12, area.Y + area.Height / 14, area.Width * 10 / 12, area.Height * 12 / 14);
+        try
+        {
+            var p = File.ReadAllText(boundsFile).Split(' ').Select(int.Parse).ToArray();
+            var r = new Rectangle(p[0], p[1], p[2], p[3]);
+            if (Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(Rectangle.Inflate(r, -80, -80)))) Bounds = r;
+            if (p[4] == 1) WindowState = FormWindowState.Maximized;
+        }
+        catch (Exception) { /* premier lancement */ }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (FormBorderStyle != FormBorderStyle.None)
+        {
+            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            try { File.WriteAllText(boundsFile, string.Join(" ", b.X, b.Y, b.Width, b.Height, WindowState == FormWindowState.Maximized ? 1 : 0)); } catch (IOException) { }
+        }
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        view.Dispose();
+        try { if (engine != null && !engine.HasExited) { engine.StandardInput.Close(); if (!engine.WaitForExit(3000)) engine.Kill(); } } catch (Exception) { }
+        base.OnFormClosed(e);
+    }
+}
+
+static class Native
+{
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern int GetSystemMetricsForDpi(int i, uint dpi);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+    [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint message, ref AppBar data);
+    [StructLayout(LayoutKind.Sequential)] struct AppBar { public int Size; public IntPtr Window; public uint Callback, Edge; public Rect Area; public IntPtr Param; }
+    public static bool TaskbarAutoHides() { var d = new AppBar(); d.Size = Marshal.SizeOf(typeof(AppBar)); return (SHAppBarMessage(4, ref d).ToInt64() & 1) != 0; }
+    [StructLayout(LayoutKind.Sequential)] public struct Margins { public int Left, Right, Top, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+
+    /// Déjà ouvert : on ramène la fenêtre existante au premier plan.
+    public static void ShowOther()
+    {
+        var me = Process.GetCurrentProcess();
+        foreach (var p in Process.GetProcessesByName(me.ProcessName))
+            if (p.Id != me.Id && p.MainWindowHandle != IntPtr.Zero) { if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); }
+    }
+}
+
+/// Sélecteur de dossier moderne de Windows.
+static class FolderPicker
+{
+    [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")] class Dialog { }
+
+    [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint n, IntPtr types); void SetFileTypeIndex(uint i); void GetFileTypeIndex(out uint i);
+        void Advise(IntPtr events, out uint cookie); void Unadvise(uint cookie);
+        void SetOptions(uint o); void GetOptions(out uint o);
+        void SetDefaultFolder(IShellItem i); void SetFolder(IShellItem i); void GetFolder(out IShellItem i); void GetCurrentSelection(out IShellItem i);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string s); void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string s);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string s); void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string s); void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetResult(out IShellItem i);
+    }
+
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem
+    {
+        void BindToHandler(IntPtr ctx, ref Guid handler, ref Guid iid, out IntPtr o); void GetParent(out IShellItem i);
+        void GetDisplayName(uint form, [MarshalAs(UnmanagedType.LPWStr)] out string s);
+    }
+
+    public static string Show(IntPtr owner, string title)
+    {
+        var d = (IFileDialog)new Dialog();
+        uint o;
+        d.GetOptions(out o);
+        d.SetOptions(o | 0x20 | 0x40); // dossiers, présents sur un disque
+        d.SetTitle(title);
+        d.SetOkButtonLabel("Choisir ce dossier");
+        if (d.Show(owner) != 0) return null;
+        IShellItem item;
+        d.GetResult(out item);
+        string path;
+        item.GetDisplayName(0x80058000, out path);
+        return path;
+    }
+}

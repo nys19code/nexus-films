@@ -1,0 +1,20 @@
+INSTALLER NEXUS FILMS SUR MAC
+
+Il faut macOS 13.5 ou plus récent, et une connexion internet.
+
+1. Glisse « Nexus Films » dans ton dossier Applications.
+
+2. Ouvre-le. Le Mac va le bloquer la première fois, car Nexus n'est pas
+   enregistré chez Apple. Ferme ce message.
+
+3. Va dans Réglages Système, puis « Confidentialité et sécurité ».
+   Descends jusqu'à « Nexus Films » et clique sur « Ouvrir quand même ».
+
+4. Nexus télécharge son moteur (Node.js, environ 60 Mo). C'est à faire
+   une seule fois, puis il s'ouvre.
+
+Tes films vus, ta liste et ton profil restent sur ton Mac.
+Si ça ne marche pas, envoie une photo du message affiché.
+
+Pour l'enlever : mets « Nexus Films » à la corbeille, ainsi que le dossier
+Bibliothèque / Application Support / Nexus Films.
