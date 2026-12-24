@@ -95,6 +95,7 @@ export class Tmdb {
     const film = slim(r);
     film.genres = (r.genres || []).map((g) => g.name);
     film.runtime = r.runtime || 0;
+    film.votes = r.vote_count || 0;
     film.tagline = r.tagline || '';
     film.original = r.original_title && r.original_title !== film.title ? r.original_title : '';
     film.directors = (r.credits?.crew || []).filter((c) => c.job === 'Director').map((c) => c.name);

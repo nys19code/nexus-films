@@ -297,7 +297,7 @@ function hero(films) {
     const old = [...el.querySelectorAll('.back')];
     if (old.length) old.at(-1).after(image); else el.prepend(image);
     setTimeout(() => old.forEach((x) => x.remove()), 900);
-    const body = h('div.hero-body', h('h1', f.title), h('p.meta', [f.year, f.vote ? `${String(f.vote).replace('.', ',')} / 10` : '', whereText(f.where)].filter(Boolean).join(' · ')), h('p.lead', f.overview),
+    const body = h('div.hero-body', h('h1', f.title), h('p.meta', [f.year, f.vote ? `${liked(f)} d'appréciation` : '', whereText(f.where)].filter(Boolean).join(' · ')), h('p.lead', f.overview),
       h('div.actions', playButton(f, f.where), h('a.btn.big', { href: '#/film/' + f.id }, 'Voir la fiche')));
     el.querySelector('.hero-body')?.remove();
     image.after(body);
@@ -347,6 +347,15 @@ async function forYou(my, params) {
 }
 
 /* ---------- fiche film ---------- */
+/** Taux d'appréciation : la note moyenne du public sur TMDB, ramenée sur 100. */
+const liked = (f) => `${Math.round(f.vote * 10)}\u00a0%`;
+function approval(f) {
+  if (!f.vote) return h('p.approval.none', 'Pas encore assez de votes pour un taux d\'appréciation.');
+  const n = Math.round(f.vote * 10);
+  return h('div.approval' + (n >= 70 ? '.good' : n >= 50 ? '.fair' : '.poor'), h('span.dial', { vars: { '--n': n } }, h('b', liked(f))),
+    h('span', h('b', 'd\'appréciation'), h('span.sub', f.votes ? `${f.votes.toLocaleString('fr-FR')} votes du public sur TMDB` : 'Votes du public sur TMDB')));
+}
+
 async function film(my, id) {
   fill(page, h('div.film.wait', h('div.hero.wait')));
   let f;
@@ -375,7 +384,8 @@ async function film(my, id) {
     h('section.hero.tall', f.backdrop && h('img.back', { src: img(f.backdrop, 'hero'), alt: '' }),
       h('div.hero-body',
         f.logo ? h('h1.has-logo', h('img', { src: img(f.logo, 'logo'), alt: f.title, onerror: (e) => e.target.replaceWith(f.title) })) : h('h1', f.title),
-        h('p.meta', [f.year, runtime(f.runtime), f.vote ? `${String(f.vote).replace('.', ',')} / 10` : '', f.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')),
+        h('p.meta', [f.year, runtime(f.runtime), f.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')),
+        approval(f),
         h('div.actions', main, b?.kind === 'app' && file && h('a.btn.big', { href: '#/lecture/' + file.fid }, icon('disk'), 'Lire depuis le disque'),
           f.trailer && h('button.btn.big', { type: 'button', onclick: () => trailer(f) }, icon('film'), 'Bande-annonce'), listBtn, seenBtn, markButton('likes', mini, true), markButton('favorites', mini, true)), hint)),
     h('div.cols',
@@ -479,7 +489,7 @@ function topResult(f, w) {
   const b = best(w);
   return h('section.top', f.backdrop && h('img.back', { src: img(f.backdrop, 'hero'), alt: '' }),
     h('a.poster', { href: '#/film/' + f.id, tabIndex: -1, 'aria-hidden': 'true' }, f.poster && h('img', { src: img(f.poster, 'poster'), alt: '' })),
-    h('div.top-body', h('h2', h('a', { href: '#/film/' + f.id }, f.title)), h('p.meta', [f.year, f.vote ? `${String(f.vote).replace('.', ',')} / 10` : ''].filter(Boolean).join(' · ')),
+    h('div.top-body', h('h2', h('a', { href: '#/film/' + f.id }, f.title)), h('p.meta', [f.year, f.vote ? `${liked(f)} d'appréciation` : ''].filter(Boolean).join(' · ')),
       h('p.where', badges(w), h('span', b ? whereText(w) : `Pas sur tes applis. ${whereText(w)}`)),
       h('div.actions', playButton(f, w), h('a.btn.big', { href: '#/film/' + f.id }, 'Voir la fiche'))));
 }

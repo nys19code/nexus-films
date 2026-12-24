@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { JsonStore, flushAll } from './lib/store.js';
 import { Tmdb, slim } from './lib/tmdb.js';
 import { Links, SERVICES, sortOffers, providerKey } from './lib/services.js';
-import { Library, pickMatch } from './lib/library.js';
+import { Library, searchMatch } from './lib/library.js';
 import { readExport } from './lib/letterboxd.js';
 import { Taste } from './lib/gouts.js';
 import { GENRES } from './lib/genres.js';
@@ -80,12 +80,7 @@ async function filmCard(id) {
 /** Complète les dates de sortie manquantes, sans faire attendre l'affichage. */
 const fillDates = () => Promise.all(Object.keys(state.data.seen).filter((id) => state.data.films[id]?.date === undefined).map((id) => filmCard(Number(id)).catch(() => {})));
 /** Letterboxd utilise les titres anglais de TMDB : on cherche en anglais, en restant strict sur le titre. */
-async function letterboxdMatch({ title, year }) {
-  const q = { query: title, language: 'en-US', include_adult: 'false' };
-  if (year) { const r = await tmdb.get('/search/movie', { ...q, year }); const hit = pickMatch(r.results || [], title, year, 0.8); if (hit) return hit.id; }
-  const r = await tmdb.get('/search/movie', q);
-  return pickMatch(r.results || [], title, year, 0.8)?.id || null;
-}
+const letterboxdMatch = async ({ title, year }) => (await searchMatch(tmdb, { language: 'en-US', include_adult: 'false' }, title, year, 0.8))?.id || null;
 const slimFilm = (f) => ({ id: num(f?.id), title: String(f.title || '').slice(0, 300), year: String(f.year || '').slice(0, 4), poster: f.poster ? String(f.poster).slice(0, 100) : null, backdrop: f.backdrop ? String(f.backdrop).slice(0, 100) : null });
 const ps = (script, env = {}) => new Promise((resolve, reject) => {
   execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', script], { windowsHide: true, env: { ...process.env, ...env } }, (e, out) => (e ? reject(e) : resolve(out.trim())));

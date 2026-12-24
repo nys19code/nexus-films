@@ -112,6 +112,11 @@ main { padding: 18px var(--pad) 72px; }
 .lead { max-width: 62ch; color: var(--soft); font-size: 16px; }
 .hero .lead { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .hint { color: var(--soft); font-size: 14px; min-height: 1.5em; }
+.approval { display: flex; align-items: center; gap: 12px; --tone: #FFC533; }
+.approval.good { --tone: #3DDC84; } .approval.poor { --tone: #FF6B5E; } .approval.none { color: var(--soft); font-size: 14px; }
+.approval .dial { flex: none; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: radial-gradient(closest-side, #101116 81%, transparent 83%), conic-gradient(var(--tone) calc(var(--n) * 1%), rgba(255,255,255,.22) 0); }
+.approval .dial b { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.approval > span:last-child { display: grid; line-height: 1.35; } .approval .sub { color: var(--soft); font-size: 13px; }
 .dots { position: absolute; z-index: 1; right: 28px; bottom: 30px; display: flex; }
 .dots button { width: 22px; height: 26px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
 .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.42); transition: width .2s, background .2s; }

@@ -63,6 +63,23 @@ export function pickMatch(results, title, year, min = 0.55) {
   return best?.r || null;
 }
 
+const KNOWN = 50; // votes sur TMDB
+/**
+ * Cherche d'abord l'année demandée. Si le film trouvé est presque inconnu, un film connu du même titre à un an près passe devant :
+ * l'année est souvent celle d'un festival, et TMDB retient celle de la sortie en salles.
+ */
+export async function searchMatch(tmdb, params, title, year, min) {
+  const search = async (more) => (await tmdb.get('/search/movie', { ...params, query: title, ...more })).results || [];
+  const hit = year ? pickMatch(await search({ year }), title, year, min) : null;
+  if (hit && hit.vote_count >= KNOWN) return hit;
+  const wide = await search();
+  if (!hit) return pickMatch(wide, title, year, min);
+  const like = (r) => Math.max(similarity(title, r.title || ''), similarity(title, r.original_title || ''));
+  const near = (r) => Math.abs(year - Number((r.release_date || '').slice(0, 4))) <= 1;
+  const known = wide.filter((r) => r.vote_count >= KNOWN && r.vote_count > 20 * (hit.vote_count || 0) && near(r) && like(r) >= Math.max(like(hit), 0.9));
+  return known.sort((a, b) => b.vote_count - a.vote_count)[0] || hit;
+}
+
 export class Library {
   constructor(file, config, tmdb, notify) {
     this.store = new JsonStore(file, { files: {} });
@@ -171,13 +188,7 @@ export class Library {
     if (!f.year && f.parent?.year) tries.unshift([f.title, f.parent.year]);
     for (const [title, year] of tries) {
       if (title.length < 2) continue;
-      const params = { query: title, include_adult: 'false' };
-      let res = await this.tmdb.get('/search/movie', year ? { ...params, year } : params);
-      let hit = pickMatch(res.results || [], title, year);
-      if (!hit && year) {
-        res = await this.tmdb.get('/search/movie', params);
-        hit = pickMatch(res.results || [], title, year);
-      }
+      const hit = await searchMatch(this.tmdb, { include_adult: 'false' }, title, year);
       if (hit) return this.#card(hit);
     }
     return null;

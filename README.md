@@ -25,7 +25,7 @@ Les données restent sur l'ordinateur, dans le dossier `data`.
 
 | Trouver un film | |
 | --- | --- |
-| ![Fiche d'un film](captures/film.webp)<br>**La fiche** dit où regarder le film et l'ouvre sur la bonne appli. | ![Films d'une plateforme](captures/parcourir.webp)<br>**Parcourir** filtre par plateforme et par genre. |
+| ![Fiche d'un film](captures/film.webp)<br>**La fiche** montre le taux d'appréciation, dit où regarder le film et l'ouvre sur la bonne appli. | ![Films d'une plateforme](captures/parcourir.webp)<br>**Parcourir** filtre par plateforme et par genre. |
 | ![Catégories](captures/categories.webp)<br>**Catégories** montre les films du moment, genre par genre. | ![Pour vous](captures/pour-vous.webp)<br>**Pour vous** propose des films d'après ceux qu'on a vus et aimés. |
 
 | Son profil | |
