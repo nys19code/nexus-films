@@ -41,8 +41,8 @@ const media = new Media(path.join(DATA, 'cache'));
 
 /* ---------- petites aides ---------- */
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon' };
-const CSP = "default-src 'self'; media-src 'self' blob:; img-src 'self' data: https://image.tmdb.org; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg' };
+const CSP = fs.readFileSync(path.join(ROOT, 'lib/csp.txt'), 'utf8').trim(); // aussi lu par NexusFilms.cs
 
 function json(res, data, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -159,13 +159,14 @@ async function discover({ services, genre, sort, page, recent, q }) {
 
 /* ---------- API ---------- */
 const api = {
+  'GET ouverture': async () => ({ mode: config.data.ouverture || 'son' }), // l'animation du lancement : son, muet ou non
   'GET config': async () => {
     const folders = await library.folders();
     return {
       welcome: !config.data.welcomed && !state.data.profile.name && !Object.keys(state.data.seen).length, // premier lancement chez quelqu'un
       country: new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).region || '', // pays réglé dans Windows
       system: MAC ? 'mac' : 'windows',
-      catalogue: !!tmdb.key, region: config.data.region, services: config.data.services, autoFolders: config.data.autoFolders,
+      catalogue: !!tmdb.key, region: config.data.region, services: config.data.services, autoFolders: config.data.autoFolders, ouverture: config.data.ouverture || 'son',
       folders: folders.map((f) => ({ ...f, count: Object.values(library.files).filter((x) => x.path.toLowerCase().startsWith((f.real || f.path).toLowerCase())).length })),
       known: SERVICES.map(({ key, name, color, fg, bg }) => ({ key, name, color, fg, bg, logo: `/assets/logos/${key}.svg` })),
       ffmpeg: (await media.ready, media.ffmpeg), scanning: !!library.scanning,
@@ -176,6 +177,7 @@ const api = {
     if (Array.isArray(b.services)) config.data.services = [...new Set(b.services.filter((k) => /^(\w{2,12}|p\d+)$/.test(k)))];
     if (typeof b.region === 'string' && /^[A-Z]{2}$/.test(b.region)) config.data.region = b.region;
     if (b.welcomed) config.data.welcomed = true;
+    if (['son', 'muet', 'non'].includes(b.ouverture)) config.data.ouverture = b.ouverture;
     if (typeof b.autoFolders === 'boolean') config.data.autoFolders = b.autoFolders;
     if (typeof b.tmdbKey === 'string') {
       const k = b.tmdbKey.trim();

@@ -1,14 +1,21 @@
 // Nexus Films : fenêtre Windows. Démarre le moteur local (node), affiche l'interface avec WebView2,
 // et ouvre Netflix, Disney+, etc. là où l'utilisateur est déjà connecté.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -59,13 +66,14 @@ class MainWindow : Form
     Process engine;
     string origin;
     bool wasMaximized, fullScreen, placing;
-    readonly PictureBox logo = new PictureBox();
+    Curtain curtain; // le début de l'animation, par-dessus la page qui se prépare
+    readonly string intro = IntroMode(); // l'animation du lancement : son, muet ou non
     Rectangle normalBounds;
 
     public MainWindow()
     {
         Text = "Nexus Films";
-        BackColor = Back;
+        BackColor = intro == "non" ? Back : Color.Black; // l'animation part du noir
         // Le fichier contient toutes les tailles : la barre des tâches prend la bonne, sans flou.
         try { Icon = new Icon(Path.Combine(Program.App, "windows", "icone.ico"), SystemInformation.IconSize); }
         catch (Exception) { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
@@ -73,15 +81,12 @@ class MainWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         RestoreBounds_();
         view.Dock = DockStyle.Fill;
-        view.DefaultBackgroundColor = Back;
-        view.Visible = false;
+        view.DefaultBackgroundColor = BackColor;
         Controls.Add(view);
-        logo.Dock = DockStyle.Fill;
-        logo.SizeMode = PictureBoxSizeMode.CenterImage;
-        try { logo.Image = Image.FromStream(new MemoryStream(File.ReadAllBytes(Path.Combine(Program.App, "public", "assets", "icone.png")))); } catch (IOException) { }
-        Controls.Add(logo); // visible pendant le démarrage
+        if (intro != "non") { curtain = new Curtain(); Controls.Add(curtain); curtain.BringToFront(); }
         Shown += async delegate
         {
+            if (curtain != null) curtain.Play();
             string error = null;
             try { await Start(); } catch (Exception e) { if (IsDisposed || Disposing) return; error = e.Message; Log(e.ToString()); } // fermée pendant le démarrage : rien à signaler
             if (error != null) { MessageBox.Show(this, error, "Nexus Films", MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); }
@@ -163,7 +168,10 @@ class MainWindow : Form
 
     async Task Start()
     {
-        origin = await Task.Run(() => StartEngine());
+        // Le moteur démarre pendant que l'animation joue déjà : la page vient du disque, elle n'a pas besoin de l'attendre.
+        int port = FreePort(4810);
+        origin = "http://localhost:" + port + "/";
+        var engineReady = Task.Run(() => StartEngine(port));
         CoreWebView2Environment.SetLoaderDllFolderPath(Path.Combine(Program.App, "windows"));
         try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch (WebView2RuntimeNotFoundException) { throw new Exception("Il manque le composant « Microsoft Edge WebView2 Runtime ». Il est gratuit sur le site de Microsoft."); }
@@ -190,12 +198,71 @@ class MainWindow : Form
         {
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) view.Reload();
         };
-        web.NavigationCompleted += delegate { if (!view.Visible) { view.Visible = true; Controls.Remove(logo); view.Focus(); } SendState(); };
+        bool shown = false;
+        web.NavigationCompleted += delegate { if (!shown) { shown = true; view.Focus(); LiftLater(); } SendState(); };
+        string all = origin + "*";
+        web.AddWebResourceRequestedFilter(all, CoreWebView2WebResourceContext.All);
+        web.WebResourceRequested += async delegate(object s, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            if (engineReady.IsCompleted) return;
+            var ready = FromDisk(env, e.Request.Uri);
+            if (ready != null) { e.Response = ready; return; }
+            var wait = e.GetDeferral(); // une question pour le moteur : elle attend qu'il soit prêt
+            try { await engineReady; } catch (Exception) { }
+            wait.Complete();
+        };
         web.Navigate(origin);
+        int real = await engineReady;
+        web.RemoveWebResourceRequestedFilter(all, CoreWebView2WebResourceContext.All);
+        if (real != port) { origin = "http://localhost:" + real + "/"; web.Navigate(origin); } // port pris entre-temps
+    }
+
+    void Lift() { if (curtain == null) return; var c = curtain; curtain = null; c.Stop(); Controls.Remove(c); c.Dispose(); }
+
+    async void LiftLater() { await Task.Delay(4000); Lift(); } // au cas où la page ne répondrait pas
+
+    static string IntroMode()
+    {
+        try { var m = Regex.Match(File.ReadAllText(Path.Combine(Program.Data, "config.json")), "\"ouverture\"\\s*:\\s*\"(muet|non)\""); if (m.Success) return m.Groups[1].Value; }
+        catch (IOException) { /* premier lancement */ }
+        return "son";
+    }
+
+    /// Le port habituel, ou un libre s'il est pris.
+    static int FreePort(int wanted)
+    {
+        foreach (int p in new[] { wanted, 0 })
+        {
+            var l = new TcpListener(IPAddress.Loopback, p);
+            try { l.Start(); return ((IPEndPoint)l.LocalEndpoint).Port; } catch (SocketException) { } finally { l.Stop(); }
+        }
+        return wanted;
+    }
+
+    static readonly Dictionary<string, string> Types = new Dictionary<string, string> { { ".html", "text/html; charset=utf-8" }, { ".css", "text/css; charset=utf-8" }, { ".js", "text/javascript; charset=utf-8" }, { ".svg", "image/svg+xml" }, { ".png", "image/png" }, { ".jpg", "image/jpeg" }, { ".webp", "image/webp" }, { ".mp3", "audio/mpeg" } };
+
+    /// Un fichier de app\public, avec les mêmes en-têtes que le moteur. Rien si ce n'en est pas un.
+    CoreWebView2WebResourceResponse FromDisk(CoreWebView2Environment env, string uri)
+    {
+        try
+        {
+            string root = Path.Combine(Program.App, "public") + "\\", name = Uri.UnescapeDataString(new Uri(uri).AbsolutePath).TrimStart('/'), type;
+            byte[] data;
+            if (name == "api/ouverture") { type = "application/json; charset=utf-8"; data = Encoding.UTF8.GetBytes("{\"mode\":\"" + intro + "\"}"); }
+            else
+            {
+                string file = Path.GetFullPath(root + (name == "" ? "index.html" : name));
+                if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !Types.TryGetValue(Path.GetExtension(file), out type) || !File.Exists(file)) return null;
+                data = File.ReadAllBytes(file);
+            }
+            string csp = File.ReadAllText(Path.Combine(Program.App, "lib", "csp.txt")).Trim();
+            return env.CreateWebResourceResponse(new MemoryStream(data), 200, "OK", "Content-Type: " + type + "\r\nCache-Control: no-cache\r\nContent-Security-Policy: " + csp + "\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: strict-origin-when-cross-origin");
+        }
+        catch (Exception) { return null; } // le moteur répondra
     }
 
     /// Démarre node et attend qu'il annonce son port. Il s'arrête tout seul quand cette fenêtre disparaît.
-    string StartEngine()
+    int StartEngine(int port)
     {
         // Version installée : node et ffmpeg sont livrés dans app\bin. Sinon, ceux du PC.
         string bin = Path.Combine(Program.App, "bin"), node = Path.Combine(bin, "node.exe");
@@ -205,6 +272,7 @@ class MainWindow : Form
             RedirectStandardInput = true, RedirectStandardOutput = true
         };
         info.EnvironmentVariables["NEXUS_DATA"] = Program.Data;
+        info.EnvironmentVariables["PORT"] = port.ToString();
         if (Directory.Exists(bin)) info.EnvironmentVariables["PATH"] = bin + ";" + info.EnvironmentVariables["PATH"];
         try { engine = Process.Start(info); }
         catch (System.ComponentModel.Win32Exception) { throw new Exception("Node.js est introuvable. Installe-le depuis nodejs.org, puis relance Nexus Films."); }
@@ -214,7 +282,7 @@ class MainWindow : Form
             if (line.StartsWith("PRET ", StringComparison.Ordinal))
             {
                 Task.Run(() => { while (engine.StandardOutput.ReadLine() != null) { } }); // évite que node se bloque sur une sortie pleine
-                return "http://localhost:" + int.Parse(line.Substring(5)) + "/";
+                return int.Parse(line.Substring(5));
             }
         }
         throw new Exception("Nexus Films n'a pas réussi à démarrer. Relance-le.");
@@ -228,6 +296,9 @@ class MainWindow : Form
         if (m == "fenetre:reduire") WindowState = FormWindowState.Minimized;
         if (m == "fenetre:agrandir") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
         if (m == "fenetre:fermer") BeginInvoke((Action)Close);
+        if (m == "ouverture:prete") { if (curtain != null) curtain.Release(delegate { view.CoreWebView2.PostWebMessageAsString("ouverture:go"); }); else view.CoreWebView2.PostWebMessageAsString("ouverture:go"); }
+        if (m == "ouverture:vue") Lift(); // la page montre la même image : elle prend la suite
+        if (m == "ouverture:fin") { Lift(); BackColor = view.DefaultBackgroundColor = Back; }
         if (m != "choisir-dossier") return;
         // Hors de l'événement WebView2 : une fenêtre modale y bloquerait l'interface.
         BeginInvoke((Action)delegate { view.CoreWebView2.PostWebMessageAsString("dossier:" + (FolderPicker.Show(Handle, "Choisis le dossier qui contient tes films") ?? "")); });
@@ -340,8 +411,92 @@ class MainWindow : Form
     }
 }
 
+/// Le début de l'animation du lancement : le clap s'ouvre. La fenêtre le dessine elle-même, sur un fil à part, pour qu'il parte dès le clic.
+/// Le tracé vient de public\js\ouverture.js, et la position finale est celle où la page prend la suite.
+class Curtain : Control
+{
+    readonly GraphicsPath body = new GraphicsPath(), arm = new GraphicsPath();
+    readonly bool still = !Native.AnimationsOn();
+    readonly object gate = new object();
+    volatile bool stop; volatile Action released; Thread thread; IntPtr window; Bitmap image; int width, height;
+
+    public Curtain()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque, true);
+        Dock = DockStyle.Fill;
+        try
+        {
+            string js = File.ReadAllText(Path.Combine(Program.App, "public", "js", "ouverture.js"));
+            Trace(js, "N", body); Trace(js, "BARRE", body); Trace(js, "BRAS", arm);
+        }
+        catch (Exception) { /* un écran noir suffit */ }
+    }
+
+    static void Trace(string js, string name, GraphicsPath to)
+    {
+        foreach (Match part in Regex.Matches(Regex.Match(js, "const " + name + " = '([^']+)'").Groups[1].Value, "M([^Z]+)Z"))
+            to.AddPolygon(part.Groups[1].Value.Split('L').Select(p => p.Trim().Split(' ')).Select(p => new PointF(float.Parse(p[0], CultureInfo.InvariantCulture), float.Parse(p[1], CultureInfo.InvariantCulture))).ToArray());
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Color.Black);
+        lock (gate) if (image != null) e.Graphics.DrawImageUnscaled(image, (width - image.Width) / 2, (height - image.Height) / 2);
+    }
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); width = ClientSize.Width; height = ClientSize.Height; Invalidate(); }
+
+    public void Play() { window = Handle; FindForm().Refresh(); thread = new Thread(Loop) { IsBackground = true }; thread.Start(); }
+    public void Release(Action then) { released = then; }
+    public void Stop() { stop = true; if (thread != null) thread.Join(200); }
+
+    void Loop()
+    {
+        var clock = Stopwatch.StartNew(); double calm = -1;
+        try
+        {
+            while (!stop)
+            {
+                double t = still ? 1000 : clock.Elapsed.TotalMilliseconds, open = 1 - Math.Pow(1 - Math.Min(1, t / 440), 4);
+                // Si l'affichage tarde, le clap respire doucement au lieu de rester figé.
+                double wait = still ? 0 : Math.Max(0, t - 900), breath = Math.Sin(wait / 1500 * 2 * Math.PI) * Math.Min(1, wait / 500);
+                if (released != null && t >= 440 && calm < 0) calm = t;
+                double left = calm < 0 ? 1 : wait == 0 ? 0 : Math.Max(0, 1 - (t - calm) / 160);
+                breath *= left;
+                float small = Math.Min(width, height), size = small * .92f * (float)(.36 + .16 * open + .008 * breath);
+                int side = Math.Max(16, (int)(small * .64f));
+                lock (gate)
+                {
+                    if (image == null || image.Width != side) { if (image != null) image.Dispose(); image = new Bitmap(side, side, PixelFormat.Format32bppPArgb); }
+                    using (var g = Graphics.FromImage(image))
+                    {
+                        int light = (int)(255 * Math.Min(1, t / 240));
+                        g.Clear(Color.Black); g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        // Même cadre que dans la page : viewBox="102 46 1047 1047", bras articulé en 345, 357.
+                        g.TranslateTransform((width - (width - side) / 2 * 2) / 2f, (height - (height - side) / 2 * 2) / 2f); g.ScaleTransform(size / 1047, size / 1047); g.TranslateTransform(-625.5f, -569.5f);
+                        using (var white = new SolidBrush(Color.FromArgb(light, light, light)))
+                        {
+                            g.FillPath(white, body);
+                            g.TranslateTransform(345, 357); g.RotateTransform((float)(-17.5 * open + 2.4 * breath)); g.TranslateTransform(-345, -357);
+                            g.FillPath(white, arm);
+                        }
+                    }
+                    using (var w = Graphics.FromHwnd(window)) w.DrawImageUnscaled(image, (width - side) / 2, (height - side) / 2);
+                }
+                if (calm >= 0 && left == 0) { var then = released; if (then != null) { released = null; calm = double.MaxValue; BeginInvoke(then); } }
+                if (Native.DwmFlush() != 0) Thread.Sleep(15);
+            }
+        }
+        catch (Exception) { /* la fenêtre se ferme */ }
+        finally { lock (gate) if (image != null) { image.Dispose(); image = null; } }
+    }
+}
+
 static class Native
 {
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint p, ref int value, uint f);
+    /// « Effets d'animation » dans les réglages de Windows.
+    public static bool AnimationsOn() { int on = 1; return !SystemParametersInfo(0x1042, 0, ref on, 0) || on != 0; }
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);

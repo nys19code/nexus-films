@@ -21,11 +21,11 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Installateur de Nexus Films")]
 #endif
 [assembly: AssemblyProduct("Nexus Films")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 static class Setup
 {
-    public const string Version = "1.2", Exe = "Nexus Films.exe", Remover = "Désinstaller Nexus.exe";
+    public const string Version = "1.3", Exe = "Nexus Films.exe", Remover = "Désinstaller Nexus.exe";
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusFilms";
     public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Nexus Films");
 #if MISE_A_JOUR

@@ -1036,6 +1036,7 @@ async function settings(my) {
       h('div.actions', h('button.btn', { type: 'button', onclick: pickFolder }, icon('folder'), 'Ajouter un dossier'), h('button.btn', { type: 'button', onclick: rescan }, icon('refresh'), 'Actualiser')),
       !S.config.ffmpeg && (S.config.system === 'mac' ? h('p.dim', 'Nexus lit les fichiers MP4 et MOV. Pour les autres, comme les MKV, il te propose de les ouvrir avec un autre lecteur, par exemple VLC.') : h('p.warn', 'ffmpeg est introuvable : seuls les fichiers MP4 et WebM classiques pourront être lus ici.'))),
     h('section', h('h2', 'Pays'), h('p.dim', 'Les catalogues changent d\'un pays à l\'autre.'), h('label.pick', h('span', 'Mon pays'), h('select', { onchange: async (e) => { if (await save({ region: e.target.value }, 'Pays modifié.')) render(true); } }, Object.entries(REGIONS).map(([k, v]) => h('option', { value: k, selected: k === S.config.region }, v))))),
+    h('section', h('h2', 'Animation au lancement'), h('p.dim', 'Un clic ou une touche suffit pour la passer.'), h('label.pick', h('span', 'À l\'ouverture de Nexus'), h('select', { onchange: (e) => save({ ouverture: e.target.value }, 'C\'est noté pour le prochain lancement.') }, [['son', 'Animation avec le son'], ['muet', 'Animation sans le son'], ['non', 'Aucune animation']].map(([v, t]) => h('option', { value: v, selected: v === S.config.ouverture }, t))))),
     S.config.system !== 'mac' && h('section', h('h2', 'Raccourcis'), h('p.dim', 'Pour ouvrir Nexus depuis le Bureau ou le menu Démarrer.'), h('div.actions', [['bureau', 'Mettre sur le Bureau', 'Raccourci créé sur le Bureau.'], ['menu', 'Ajouter au menu Démarrer', 'Nexus est dans le menu Démarrer.']].map(([where, text, done]) => h('button.btn', { type: 'button', onclick: async () => { try { await api('shortcut', { where }); toast(done); } catch (e) { toast(e.message, 'bad'); } } }, icon('out'), text)))),
     h('section', h('h2', 'Catalogue'), h('p.dim', S.config.catalogue ? 'Connecté à TMDB avec ta clé.' : 'Il manque ta clé TMDB. Elle est gratuite.'),
       h('button.btn', { type: 'button', onclick: askKey }, S.config.catalogue ? 'Changer ma clé' : 'Mettre ma clé')),
@@ -1146,7 +1147,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) api(
 try {
   [S.config] = await Promise.all([api('config'), loadLibrary(), loadState()]);
   live();
-  render();
+  render().then(async () => { // l'animation du lancement attend que le film à la une soit affichable
+    await Promise.race([document.querySelector('.hero .back')?.decode().catch(() => {}), new Promise((r) => setTimeout(r, 1200))]);
+    window.accueilPret?.();
+  });
   checkTrophies(9000);
+  await window.ouverture; // l'animation du lancement passe avant les messages
   if (S.config.welcome) welcome(); else if (!S.config.catalogue) askKey();
-} catch (e) { fill(page, failure(e, () => location.reload())); }
+} catch (e) { fill(page, failure(e, () => location.reload())); window.accueilPret?.(); }

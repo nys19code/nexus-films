@@ -16,8 +16,8 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 
 | Ordinateur | Tu n'as pas encore Nexus | Tu as déjà Nexus |
 | --- | --- | --- |
-| Windows | [**Installer Nexus.exe**](installateurs/Installer%20Nexus.exe?raw=true) (153 Mo) | [**Mettre à jour Nexus.exe**](installateurs/Mettre%20%C3%A0%20jour%20Nexus.exe?raw=true) (2,7 Mo) |
-| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac.zip**](installateurs/Nexus%20pour%20Mac.zip?raw=true) (2,5 Mo) | [**Mettre à jour Nexus (Mac).zip**](installateurs/Mettre%20%C3%A0%20jour%20Nexus%20%28Mac%29.zip?raw=true) (2,5 Mo) |
+| Windows | [**Installer Nexus.exe**](installateurs/Installer%20Nexus.exe?raw=true) (153 Mo) | [**Mettre à jour Nexus.exe**](installateurs/Mettre%20%C3%A0%20jour%20Nexus.exe?raw=true) (2,8 Mo) |
+| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac.zip**](installateurs/Nexus%20pour%20Mac.zip?raw=true) (2,6 Mo) | [**Mettre à jour Nexus (Mac).zip**](installateurs/Mettre%20%C3%A0%20jour%20Nexus%20%28Mac%29.zip?raw=true) (2,6 Mo) |
 
 La mise à jour remplace seulement l'application : les films vus, la liste, les favoris, le profil et la clé TMDB sont gardés.
 
@@ -36,6 +36,7 @@ La mise à jour remplace seulement l'application : les films vus, la liste, les 
 - **Carte de visite** : « Partager », sur le profil, crée une image à copier ou à enregistrer.
 - **Profil** : films vus, liste, photo, bannière, tag, et reprise de ses films depuis Letterboxd.
 - **Trophées** : 56 coupes à gagner par nombre de films, catégorie, saga ou plateforme, dont 3 à exposer.
+- **Animation au lancement** : le clap se referme et laisse place à l'accueil. Le son ou l'animation se coupent dans les réglages.
 
 Les données restent sur l'ordinateur, dans le dossier `data`.
 
@@ -87,6 +88,7 @@ Les fichiers arrivent dans `Pour mes amis/`. Pour les publier, copie-les ensuite
 | `app/windows/` | La fenêtre Windows |
 | `outils/installateur/` | Les installateurs et les mises à jour, pour Windows et Mac |
 | `outils/icone/` | L'icône : `python outils/icone/fabriquer.py` la redessine à toutes les tailles |
+| `outils/ouverture/` | Le son de l'animation du lancement : `python outils/ouverture/son.py` |
 | `outils/trophees/` | Le dessin des coupes |
 | `captures/` | Les images de cette page |
 | `installateurs/` | Les fichiers à télécharger, rangés avec Git LFS |
