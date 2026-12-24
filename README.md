@@ -86,6 +86,7 @@ Les fichiers arrivent dans `Pour mes amis/`. Pour les publier, copie-les ensuite
 | `app/public/` | L'interface |
 | `app/windows/` | La fenêtre Windows |
 | `outils/installateur/` | Les installateurs et les mises à jour, pour Windows et Mac |
+| `outils/icone/` | L'icône : `python outils/icone/fabriquer.py` la redessine à toutes les tailles |
 | `outils/trophees/` | Le dessin des coupes |
 | `captures/` | Les images de cette page |
 | `installateurs/` | Les fichiers à télécharger, rangés avec Git LFS |
