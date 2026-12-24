@@ -6,7 +6,7 @@
 
 Nexus Films est une application pour Windows et Mac. Elle rassemble le catalogue de Netflix, Disney+, Prime Video, HBO Max et Apple TV, ainsi que les films enregistrés sur ton ordinateur ou un disque dur.
 
-https://github.com/user-attachments/assets/12198ee4-e6e3-429f-b2ae-0e51d099241e
+https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 
 <p align="center"><a href="presentation/Nexus%20Films%20-%20pr%C3%A9sentation.mp4?raw=true">Télécharger la vidéo en pleine qualité</a> (Full HD, 44 Mo)</p>
 
