@@ -13,6 +13,9 @@ Il faut macOS 13.5 ou plus récent, et une connexion internet.
 4. Nexus télécharge son moteur (Node.js, environ 60 Mo). C'est à faire
    une seule fois, puis il s'ouvre.
 
+5. Choisis ton pseudo, puis colle ta clé TMDB. Elle est gratuite, et Nexus
+   t'explique où la trouver.
+
 Tes films vus, ta liste et ton profil restent sur ton Mac.
 Si ça ne marche pas, envoie une photo du message affiché.
 

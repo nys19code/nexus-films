@@ -1,6 +1,6 @@
 // Fabrique « Installer Nexus.exe », à donner à d'autres personnes.
 // node outils/installateur/fabriquer.mjs        (à lancer depuis n'importe où)
-// Seuls les fichiers de l'application sont pris : jamais le dossier « data ». La clé TMDB y est ajoutée à part.
+// Seuls les fichiers de l'application sont pris : jamais le dossier « data », ni la clé TMDB. Chacun met la sienne au premier lancement.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,10 +32,10 @@ Microsoft Edge WebView2 SDK - licence Microsoft (type BSD)
 Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.
 Disponibilités fournies par JustWatch, liens directs par Wikidata.
 `.replace(/\n/g, '\r\n'));
-  // Avec un serveur Nexus (« serveur » dans data/config.json), la clé TMDB n'est pas livrée : seule l'adresse du serveur l'est.
-  const { tmdbKey, serveur } = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/config.json'), 'utf8'));
-  fs.writeFileSync(path.join(STAGE, 'app/defaut.json'), JSON.stringify(serveur ? { serveur } : { tmdbKey }));
-  console.log(serveur ? `Sans clé TMDB, avec le serveur ${serveur}` : 'Avec la clé TMDB : à donner seulement à des amis');
+  const { tmdbKey } = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/config.json'), 'utf8'));
+  // Dernier contrôle : la clé de ce PC ne doit se trouver dans aucun fichier livré.
+  if (tmdbKey) for (const f of fs.readdirSync(STAGE, { recursive: true, withFileTypes: true })) if (f.isFile() && fs.readFileSync(path.join(f.parentPath, f.name)).includes(tmdbKey)) throw new Error(`Arrêt : la clé TMDB est dans ${f.name}`);
+  console.log('Clé TMDB absente des fichiers livrés : chacun met la sienne');
 
   const refs = ['/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:Microsoft.CSharp.dll'];
   const win = path.join(ROOT, 'app/windows');

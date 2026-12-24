@@ -1,8 +1,7 @@
 # Données personnelles : films vus, liste, profil, et clé TMDB
 data/
-app/defaut.json
 
-# Fabriqués à partir du projet. Les installateurs contiennent la clé TMDB : ne pas les publier ici.
+# Fabriqués à partir du projet : ne pas les publier ici.
 Pour mes amis/
 Nexus Films.exe
 app/bin/
@@ -12,4 +11,3 @@ outils/trophees/*.png
 !outils/trophees/marvel.png
 __pycache__/
 *.log
-serveur/donnees/

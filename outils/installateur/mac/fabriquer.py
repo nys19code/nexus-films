@@ -1,5 +1,5 @@
 """Fabrique « Nexus pour Mac.zip ».   python outils/installateur/mac/fabriquer.py
-Seuls les fichiers de l'application sont pris : jamais le dossier « data ». La clé TMDB y est ajoutée à part."""
+Seuls les fichiers de l'application sont pris : jamais le dossier « data », ni la clé TMDB. Chacun met la sienne au premier lancement."""
 import json, os, struct, subprocess, tempfile, time, zipfile, zlib
 from pathlib import Path
 import numpy as np
@@ -51,11 +51,12 @@ def build():
     src = [ROOT / 'app/server.js', *(ROOT / 'app/lib').rglob('*'), *(ROOT / 'app/public').rglob('*')]
     for f in src:
         if f.is_file(): files[app + 'Resources/app/' + f.relative_to(ROOT / 'app').as_posix()] = f.read_bytes()
-    # Avec un serveur Nexus (« serveur » dans data/config.json), la clé TMDB n'est pas livrée : seule l'adresse du serveur l'est.
-    config = json.loads((ROOT / 'data/config.json').read_text('utf-8')); server = config.get('serveur')
-    files[app + 'Resources/app/defaut.json'] = json.dumps({'serveur': server} if server else {'tmdbKey': config['tmdbKey']}).encode()
-    print(f'Sans clé TMDB, avec le serveur {server}' if server else 'Avec la clé TMDB : à donner seulement à des amis')
+    config = json.loads((ROOT / 'data/config.json').read_text('utf-8'))
     files['Lisez-moi.txt'] = (HERE / 'Lisez-moi.txt').read_bytes()
+    # Dernier contrôle : la clé de ce PC ne doit se trouver dans aucun fichier livré.
+    if config.get('tmdbKey'):
+        for name, data in files.items(): assert config['tmdbKey'].encode() not in data, f'Arrêt : la clé TMDB est dans {name}'
+    print('Clé TMDB absente des fichiers livrés : chacun met la sienne')
     now = time.localtime()[:6]
     OUT.parent.mkdir(exist_ok=True)
     tmp = OUT.with_suffix('.tmp')

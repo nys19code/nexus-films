@@ -1,4 +1,4 @@
-// « Pour vous » : sélection calculée sur ce PC à partir des films vus, des notes et de Ma liste.
+// « Pour vous » : sélection calculée sur ce PC à partir des films vus, likés et favoris, des notes et de Ma liste.
 const DAY = 86400_000;
 const KEEP = 240;    // candidats dont on vérifie la disponibilité
 const ENOUGH = 3;    // films vus nécessaires avant de proposer quelque chose
@@ -34,7 +34,7 @@ export class Taste {
   get(input) {
     const day = Math.floor(Date.now() / DAY);
     const base = JSON.stringify([input.services, input.region, input.disk]), size = Object.keys(input.seen).length + input.list.length;
-    const key = JSON.stringify([day, base, input.list.map((f) => f.id), Object.keys(input.seen), input.ratings]);
+    const key = JSON.stringify([day, base, input.list.map((f) => f.id), Object.keys(input.seen), input.ratings, input.likes.map((f) => f.id), input.favorites.map((f) => f.id)]);
     const { last } = this.store.data;
     if (last?.key === key) return last.out;
     if (this.running?.key !== key) {
@@ -47,13 +47,13 @@ export class Taste {
     // Peu de changements : on montre tout de suite la sélection précédente, la nouvelle sera prête à la prochaine visite.
     if (last?.base === base && last.out.ready && Math.abs(last.size - size) <= 10) {
       this.running.job.catch(() => {});
-      const known = new Set([...Object.keys(input.seen).map(Number), ...input.list.map((f) => f.id)]), keep = (films) => films.filter((f) => !known.has(f.id));
+      const known = new Set([...Object.keys(input.seen).map(Number), ...[...input.list, ...input.likes, ...input.favorites].map((f) => f.id)]), keep = (films) => films.filter((f) => !known.has(f.id));
       return { ...last.out, films: keep(last.out.films), rows: last.out.rows.map((r) => ({ ...r, films: keep(r.films) })).filter((r) => r.films.length > 2) };
     }
     return this.running.job;
   }
 
-  async #compute({ seen, ratings, list }, day) {
+  async #compute({ seen, ratings, list, likes, favorites }, day) {
     const ids = Object.keys(seen).map(Number), basis = { seen: ids.length, rated: ids.filter((id) => ratings[id]).length };
     if (ids.length + list.length < ENOUGH) return { complete: false, out: { ready: false, basis, films: [], rows: [] } };
 
@@ -62,6 +62,8 @@ export class Taste {
     const mean = marks.length >= 5 ? marks.reduce((a, b) => a + b, 0) / marks.length : 3.2;
     const weight = new Map(ids.map((id) => [id, ratings[id] ? ratings[id] - mean + 0.35 : 0.5]));
     for (const f of list) if (!weight.has(f.id)) weight.set(f.id, 0.8);
+    const loved = new Set([...likes, ...favorites].map((f) => f.id)); // un film liké ou favori compte autant qu'une très bonne note
+    for (const [films, w] of [[likes, 1.2], [favorites, 1.8]]) for (const f of films) weight.set(f.id, Math.max(weight.get(f.id) ?? 0, w));
     const seeds = new Map((await Promise.all([...weight.keys()].map(async (id) => [id, await this.#learn(id)]))).filter(([, s]) => s));
 
     // 2. Genres et réalisateurs préférés.
@@ -72,7 +74,7 @@ export class Taste {
     const works = await Promise.all(favourites.map((d) => this.#directed(d.id)));
 
     // 3. Candidats : films proches de ceux que j'ai aimés, moins ceux proches de mes déceptions.
-    const { pool } = this.store.data, skip = new Set([...ids, ...list.map((f) => f.id)]), found = new Map();
+    const { pool } = this.store.data, skip = new Set([...ids, ...list.map((f) => f.id), ...loved]), found = new Map();
     const vote = (f, s, from) => {
       const c = found.get(f.id) || { f, sum: 0, n: 0, best: 0, from: null };
       c.sum += s; if (s > 0) c.n++; if (s > c.best) { c.best = s; c.from = from; }
@@ -107,7 +109,7 @@ export class Taste {
     // 5. Rangées « Parce que tu as aimé… », seulement avec des films regardables tout de suite.
     const ready = new Map(ranked.filter((c) => c.on.length || c.disk).map((c) => [c.f.id, c]));
     const rows = [], taken = new Set();
-    const liked = [...seeds].filter(([id]) => seen[id] && weight.get(id) > 0.4).sort((a, b) => weight.get(b[0]) + daily(b[0], day) - weight.get(a[0]) - daily(a[0], day));
+    const liked = [...seeds].filter(([id]) => (seen[id] || loved.has(id)) && weight.get(id) > 0.4).sort((a, b) => weight.get(b[0]) + daily(b[0], day) - weight.get(a[0]) - daily(a[0], day));
     const offer = (title, list, min) => {
       const fresh = list.filter((c) => c && !taken.has(c.f.id));
       if (fresh.length < min) return;

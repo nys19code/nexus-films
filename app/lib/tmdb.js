@@ -3,7 +3,6 @@ const API = process.env.TMDB_API || 'https://api.themoviedb.org/3';
 const HOUR = 3600_000;
 const MAX_ENTRIES = 3000;
 const MAX_PARALLEL = 12;
-const RELAY_DOWN = 'Le serveur de Nexus ne répond pas. Vérifie ta connexion, réessaie plus tard, ou mets ta propre clé TMDB dans les réglages.';
 
 export class TmdbError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -18,23 +17,21 @@ export class Tmdb {
     this.queue = [];
   }
 
-  /** La clé choisie dans les réglages, sinon celle livrée avec l'installateur (app/defaut.json). */
-  get key() { return this.config.data.tmdbKey || this.shipped || ''; }
-  /** Sans clé, on passe par le relais de Nexus, s'il y en a un : c'est lui qui garde la clé. */
-  get relay() { return this.key ? '' : this.shippedRelay || ''; }
-  get ready() { return !!(this.key || this.relay); }
+  /** La clé que chacun a mise au premier lancement ou dans les réglages. */
+  get key() { return this.config.data.tmdbKey || ''; }
+  get ready() { return !!this.key; }
   clear() { this.cache.clear(); }
 
   async get(path, params = {}, ttl = 6 * HOUR) {
-    const { key, relay } = this;
-    if (!key && !relay) throw new TmdbError('nokey', 'Clé TMDB non configurée');
+    const { key } = this;
+    if (!key) throw new TmdbError('nokey', 'Clé TMDB non configurée');
     const query = new URLSearchParams({ language: this.config.data.language, ...params });
     query.sort();
     const id = `${path}?${query}`;
     const hit = this.cache.get(id);
     if (hit && Date.now() - hit.at < ttl) return hit.data;
     if (this.pending.has(id)) return this.pending.get(id);
-    const job = this.#fetch(path, query, key, relay)
+    const job = this.#fetch(path, query, key)
       .then((data) => {
         this.cache.delete(id);
         this.cache.set(id, { at: Date.now(), data });
@@ -52,27 +49,26 @@ export class Tmdb {
     this.running++;
   }
 
-  async #fetch(path, query, key, relay) {
+  async #fetch(path, query, key) {
     const headers = { Accept: 'application/json' };
     const q = new URLSearchParams(query);
-    if (relay) headers['User-Agent'] = 'NexusFilms'; else if (key.length > 60) headers.Authorization = 'Bearer ' + key; else q.set('api_key', key);
+    if (key.length > 60) headers.Authorization = 'Bearer ' + key; else q.set('api_key', key);
     await this.#slot();
     try {
       for (let attempt = 0; ; attempt++) {
         let res;
         try {
-          res = await fetch(`${relay || API}${path}?${q}`, { headers, signal: AbortSignal.timeout(12_000) });
+          res = await fetch(`${API}${path}?${q}`, { headers, signal: AbortSignal.timeout(12_000) });
         } catch {
-          throw new TmdbError('network', relay ? RELAY_DOWN : 'Catalogue injoignable. Vérifie ta connexion internet.');
+          throw new TmdbError('network', 'Catalogue injoignable. Vérifie ta connexion internet.');
         }
         if (res.ok) return await res.json();
-        if (res.status === 401 && !relay) throw new TmdbError('auth', 'La clé TMDB est refusée. Vérifie-la dans les réglages.');
+        if (res.status === 401) throw new TmdbError('auth', 'La clé TMDB est refusée. Vérifie-la dans les réglages.');
         if (res.status === 404) throw new TmdbError('notfound', "Ce film n'existe pas dans le catalogue.");
         if (res.status === 429 && attempt < 2) {
           await new Promise((r) => setTimeout(r, 1000 * (Number(res.headers.get('retry-after')) || attempt + 1)));
           continue;
         }
-        if (relay) throw new TmdbError('http', res.status === 429 ? 'Beaucoup de demandes d\'un coup. Réessaie dans une minute.' : RELAY_DOWN);
         throw new TmdbError('http', `Le catalogue a répondu par une erreur (${res.status}).`);
       }
     } finally {

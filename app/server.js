@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,6 @@ import { readExport } from './lib/letterboxd.js';
 import { Taste } from './lib/gouts.js';
 import { GENRES } from './lib/genres.js';
 import { Trophies } from './lib/trophees.js';
-import { Membres } from './lib/membres.js';
 import { Media } from './lib/media.js';
 import { MAC, diskRoot } from './lib/systeme.js';
 
@@ -29,18 +29,12 @@ const config = new JsonStore(path.join(DATA, 'config.json'), {
   services: ['netflix', 'disney', 'prime', 'max', 'appletv'],
   folders: [], autoFolders: true, minSizeMb: 50,
 });
-const state = new JsonStore(path.join(DATA, 'state.json'), { list: [], seen: {}, progress: {}, history: [], links: {}, films: {}, ratings: {}, profile: { name: '', photo: 0 } });
+const state = new JsonStore(path.join(DATA, 'state.json'), { list: [], seen: {}, likes: [], favorites: [], progress: {}, history: [], links: {}, films: {}, ratings: {}, profile: { name: '', photo: 0 } });
 
 const clients = new Set();
 const notify = (event, data) => { for (const c of clients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
 
 const tmdb = new Tmdb(config);
-let nexusServer = ''; // serveur de Nexus : catalogue sans clé et profils visibles
-try {
-  const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'defaut.json'), 'utf8'));
-  tmdb.shipped = d.tmdbKey;
-  nexusServer = d.serveur;
-} catch { /* version du projet : la clé est dans data/config.json */ }
 const links = new Links(path.join(DATA, 'links.json'), config, state);
 const library = new Library(path.join(DATA, 'library.json'), config, tmdb, notify);
 const media = new Media(path.join(DATA, 'cache'));
@@ -72,13 +66,8 @@ function localFile(fid) {
   if (!fs.existsSync(f.path)) throw new HttpError(410, 'Le disque de ce film n\'est pas branché, ou le fichier a été déplacé.');
   return f;
 }
-nexusServer = String(process.env.NEXUS_SERVEUR || config.data.serveur || nexusServer || '').replace(/\/+$/, '');
-if (!/^https:\/\/[\w.-]+(:\d+)?$|^http:\/\/127\.0\.0\.1:\d+$/.test(nexusServer)) nexusServer = '';
-if (nexusServer) tmdb.shippedRelay = nexusServer + '/tmdb';
 const PHOTO = path.join(DATA, 'profil.jpg'), BANNER = path.join(DATA, 'banniere.jpg');
 const jpeg = async (req, max) => { const b = await bytes(req, max); if (b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new HttpError(400, 'Cette image n\'est pas lisible.'); return b; };
-const membres = new Membres({ server: nexusServer, state, store: new JsonStore(path.join(DATA, 'partage.json'), {}), photo: PHOTO, banner: BANNER });
-{ const save = state.save.bind(state); state.save = () => { save(); membres.changed(); }; } // mon profil visible suit mes changements
 /** Photos proposées : toutes les images du dossier assets/profils, dans l'ordre des noms. */
 const avatars = async () => (await fsp.readdir(new URL('./public/assets/profils/', import.meta.url)).catch(() => [])).filter((f) => /^[\w-]+\.jpg$/.test(f)).sort();
 /** Affiche et titre d'un film vu, gardés sur le disque pour afficher le profil sans attendre. */
@@ -110,7 +99,7 @@ const localIds = () => { const m = new Map(); for (const [fid, f] of Object.entr
 
 const trophies = new Trophies({ tmdb, store: new JsonStore(path.join(DATA, 'trophees.json'), { films: {}, sagas: {} }), region: () => config.data.region });
 const taste = new Taste({ tmdb, store: new JsonStore(path.join(DATA, 'gouts.json'), { seeds: {}, pool: {}, last: null }), whereOf: (id) => whereOf(id) });
-const forYou = () => taste.get({ seen: state.data.seen, ratings: state.data.ratings, list: state.data.list, services: config.data.services, region: config.data.region,
+const forYou = () => taste.get({ seen: state.data.seen, ratings: state.data.ratings, list: state.data.list, likes: state.data.likes, favorites: state.data.favorites, services: config.data.services, region: config.data.region,
   disk: Object.values(library.files).filter((f) => f.online && f.film).map((f) => f.film.id).sort() });
 async function whereOf(id, region) {
   const w = sortOffers(region === undefined ? await tmdb.providers(id) : region, config.data.services);
@@ -181,7 +170,7 @@ const api = {
       welcome: !config.data.welcomed && !state.data.profile.name && !Object.keys(state.data.seen).length, // premier lancement chez quelqu'un
       country: new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).region || '', // pays réglé dans Windows
       system: MAC ? 'mac' : 'windows',
-      profiles: !!nexusServer, catalogue: config.data.tmdbKey ? 'perso' : tmdb.key ? 'nexus' : tmdb.relay ? 'relais' : '', region: config.data.region, services: config.data.services, autoFolders: config.data.autoFolders,
+      catalogue: !!tmdb.key, region: config.data.region, services: config.data.services, autoFolders: config.data.autoFolders,
       folders: folders.map((f) => ({ ...f, count: Object.values(library.files).filter((x) => x.path.toLowerCase().startsWith((f.real || f.path).toLowerCase())).length })),
       known: SERVICES.map(({ key, name, color, fg, bg }) => ({ key, name, color, fg, bg, logo: `/assets/logos/${key}.svg` })),
       ffmpeg: (await media.ready, media.ffmpeg), scanning: !!library.scanning,
@@ -195,10 +184,10 @@ const api = {
     if (typeof b.autoFolders === 'boolean') config.data.autoFolders = b.autoFolders;
     if (typeof b.tmdbKey === 'string') {
       const k = b.tmdbKey.trim();
-      if (!/^[0-9a-f]{32}$|^eyJ[\w.-]{60,}$/.test(k)) throw new HttpError(400, 'Cette clé n\'a pas le bon format.');
+      if (!/^[0-9a-f]{32}$|^eyJ[\w.-]{60,}$/.test(k)) throw new HttpError(400, 'Cette clé n\'a pas le bon format. Copie-la en entier : elle fait 32 caractères, ou commence par « eyJ ».');
       const old = config.data.tmdbKey;
       config.data.tmdbKey = k; tmdb.clear();
-      try { await tmdb.get('/configuration'); } catch (e) { config.data.tmdbKey = old; throw e; }
+      try { await tmdb.get('/configuration'); } catch (e) { config.data.tmdbKey = old; throw e.code === 'auth' ? new HttpError(400, 'TMDB refuse cette clé. Vérifie que tu l\'as copiée en entier.') : e; }
     }
     let rescan = b.autoFolders !== undefined || b.tmdbKey !== undefined;
     if (typeof b.addFolder === 'string') {
@@ -298,7 +287,7 @@ const api = {
     return { ok: true };
   },
 
-  'GET state': async () => ({ list: state.data.list, seen: state.data.seen, history: state.data.history, profile: state.data.profile, avatars: await avatars() }),
+  'GET state': async () => ({ list: state.data.list, seen: state.data.seen, likes: state.data.likes, favorites: state.data.favorites, history: state.data.history, profile: state.data.profile, avatars: await avatars() }),
 
   // ---------- trophées ----------
   // annoncer=1 : l'interface va montrer les nouveaux trophées, on ne les signalera plus.
@@ -321,7 +310,7 @@ const api = {
     return { films: films.sort((a, b) => b.at - a.at) };
   },
   'POST profile': async (_, req) => {
-    const b = await body(req), before = state.data.profile;
+    const b = await body(req);
     if (typeof b.name === 'string') state.data.profile = { ...state.data.profile, name: b.name.trim().replace(/\s+/g, ' ').slice(0, 40) };
     if (typeof b.avatar === 'string') { // une photo proposée ne remplace pas la mienne : elle passe seulement devant
       if (b.avatar && !(await avatars()).includes(b.avatar)) throw new HttpError(400, 'Cette photo n\'existe plus.');
@@ -339,21 +328,21 @@ const api = {
     if (Array.isArray(b.trophies)) state.data.profile = { ...state.data.profile, trophies: [...new Set(b.trophies)].filter((id) => state.data.trophies?.[id]).slice(0, 3) }; // vitrine : trois trophées gagnés au plus
     if (/^[a-z]{3,10}$/.test(b.tagColor)) state.data.profile = { ...state.data.profile, tagColor: b.tagColor };
     state.save();
-    if (b.name !== undefined || b.tag !== undefined) try { await membres.check(); } catch (e) { // refusé par le serveur : on garde l'ancien
-      state.data.profile = { ...state.data.profile, name: before.name, tag: before.tag, tagColor: before.tagColor }; state.save(); throw e;
-    }
     return { profile: state.data.profile };
   },
-  'GET partage': async () => membres.status(),
-  'POST partage': async (_, req) => {
-    const b = await body(req);
-    if (b.visible === false) return membres.hide();
-    await trophies.get(state.data.seen, state.data.trophies ||= {}).catch(() => {}); // trophées à jour avant de les montrer
-    return membres.publish(b);
-  },
-  'GET membres': async (url) => {
-    const q = (url.searchParams.get('q') || '').trim();
-    return { membres: q.length > 1 && nexusServer ? await membres.search(q) : [] };
+  /** Enregistre la carte de visite dans Téléchargements, sans remplacer une ancienne, et montre le fichier. */
+  'POST carte': async (_, req) => {
+    const png = await bytes(req, 20_000_000);
+    if (png.length < 100 || png.readUInt32BE(0) !== 0x89504e47) throw new HttpError(400, 'Cette image n\'est pas lisible.');
+    const dir = process.env.NEXUS_TELECHARGEMENTS || (!MAC && await ps("(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path").catch(() => '')) || path.join(os.homedir(), 'Downloads');
+    const name = `Carte Nexus ${state.data.profile.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim()}`.trim();
+    let file;
+    for (let i = 1; ; i++) {
+      file = path.join(dir, `${name}${i > 1 ? ` (${i})` : ''}.png`);
+      try { await fsp.writeFile(file, png, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST' || i > 500) throw new HttpError(500, 'La carte n\'a pas pu être enregistrée dans Téléchargements.'); }
+    }
+    if (IN_APP) { if (MAC) execFile('open', ['-R', file], () => {}); else spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true, stdio: 'ignore' }).on('error', () => {}); }
+    return { name: path.basename(file) };
   },
   'POST photo': async (_, req) => { // l'interface envoie toujours un petit JPEG carré
     await fsp.writeFile(PHOTO, await jpeg(req, 3_000_000));
@@ -408,6 +397,23 @@ const api = {
     state.save();
     return { list: state.data.list };
   },
+  'POST likes': async (_, req) => {
+    const { film, on } = await body(req);
+    const f = slimFilm(film);
+    state.data.likes = state.data.likes.filter((x) => x.id !== f.id);
+    if (on) { state.data.likes.unshift({ ...f, at: Date.now() }); state.data.seen[f.id] ||= Date.now(); } // aimé, donc déjà vu
+    state.save();
+    return { likes: state.data.likes, seen: state.data.seen };
+  },
+  'POST favorites': async (_, req) => { // cinq films au plus, dans l'ordre où on les a choisis
+    const { film, on } = await body(req);
+    const f = slimFilm(film), others = state.data.favorites.filter((x) => x.id !== f.id);
+    if (on && others.length >= 5) throw new HttpError(409, 'Tu as déjà 5 favoris. Retires-en un d\'abord.');
+    if (!on) state.data.favorites = others; else if (others.length === state.data.favorites.length) state.data.favorites = [...others, { ...f, at: Date.now() }];
+    if (on) state.data.seen[f.id] ||= Date.now();
+    state.save();
+    return { favorites: state.data.favorites, seen: state.data.seen };
+  },
   'POST seen': async (_, req) => {
     const { id, on } = await body(req);
     if (on) state.data.seen[num(id)] = Date.now(); else delete state.data.seen[num(id)];
@@ -435,7 +441,6 @@ const api = {
 
 /* Routes avec identifiant : /api/<nom>/<id>/<suite> */
 const apiId = {
-  'GET membre': async ([name]) => membres.read(name),
   'GET film': async ([id]) => {
     const film = await tmdb.film(num(id));
     const { providers, ...rest } = film;
@@ -501,11 +506,6 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(b);
   }
-  if (parts[0] === 'membres' && parts.length === 3) { // photo ou bannière d'un autre profil
-    const b = await membres.picture(parts[1], parts[2]);
-    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'max-age=3600', 'X-Content-Type-Options': 'nosniff' });
-    return res.end(b);
-  }
   if (parts[0] === 'ouvrir' && parts.length === 3) { // /ouvrir/<film>/<appli> : redirige vers la plateforme
     const film = await tmdb.film(num(parts[1]));
     const p = [...(film.providers?.flatrate || []), ...(film.providers?.free || []), ...(film.providers?.ads || []), ...(film.providers?.rent || []), ...(film.providers?.buy || [])].find((x) => providerKey(x) === parts[2]);
@@ -556,7 +556,6 @@ server.on('listening', () => {
   port = server.address().port;
   console.log(IN_APP ? `PRET ${port}` : `Nexus Films : http://localhost:${port}/`);
   library.scan();
-  membres.changed(10_000);
   if (IN_APP) setTimeout(() => { fillDates(); Promise.resolve(forYou()).catch(() => {}).then(() => trophies.get(state.data.seen, state.data.trophies ||= {})).catch(() => {}); }, 4000).unref(); // « Pour vous » prêt avant qu'on l'ouvre
 });
 server.listen(port, '127.0.0.1');

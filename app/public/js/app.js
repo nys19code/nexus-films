@@ -1,8 +1,9 @@
 import { $, fill, host, windowButtons, h, icon, img, api, toast, dialog, runtime, size, plural } from './ui.js';
 import { openPlayer } from './player.js';
+import { drawCard } from './carte.js';
 
 const page = $('#page');
-const S = { config: null, library: [], scanning: false, list: [], seen: {}, history: [], profile: { name: '', photo: 0 }, avatars: [] };
+const S = { config: null, library: [], scanning: false, list: [], seen: {}, likes: [], favorites: [], history: [], profile: { name: '', photo: 0 }, avatars: [] };
 const mem = new Map();      // pages déjà chargées, pour un retour en arrière immédiat
 const where = new Map();    // film → où le regarder
 const scrolls = new Map();
@@ -17,6 +18,8 @@ const remember = async (key, load, ttl = 600_000) => {
 };
 const known = (key) => S.config.known.find((k) => k.key === key);
 const inList = (id) => S.list.some((f) => f.id === id);
+const marked = (kind, id) => S[kind].some((f) => f.id === id); // kind : « likes » ou « favorites »
+const FAVS = 5;
 const onDisk = (id) => S.library.filter((f) => f.film?.id === id);
 
 /* ---------- plateformes ---------- */
@@ -99,20 +102,61 @@ function card(f, opts = {}) {
   const line = h('span.sub', opts.sub || f.year || '');
   const el = h('a.card', { href: opts.href || '#/film/' + f.id },
     h('span.poster', f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy', onerror: (e) => e.target.replaceWith(h('span.noposter', f.title)) }) : h('span.noposter', f.title),
-      spot, h('span.seen', icon('check'), 'Vu'),
+      spot, h('span.flags', h('span.seen', icon('check'), 'Vu'), h('span.loved', icon('heart')), h('span.fave', icon('star'))),
       opts.progress && h('span.bar', h('i', { vars: { '--w': Math.round(opts.progress * 100) + '%' } }))),
     h('span.name', f.title), line);
   const wrap = h('div.card-wrap', { 'data-film': f.id }, el);
   wrap.classList.toggle('vu', !!S.seen[f.id]);
+  wrap.classList.toggle('aime', marked('likes', f.id));
+  wrap.classList.toggle('favori', marked('favorites', f.id));
   if (opts.badge) spot.append(opts.badge);
   else {
     wrap._id = f.id;
     wrap._paint = (w) => { fill(spot, badges(w)); if (opts.text) line.textContent = [f.year, whereText(w)].filter(Boolean).join(' · '); el.classList.toggle('none', !!opts.text && !best(w)); opts.onWhere?.(w, wrap); };
     if (where.has(f.id)) wrap._paint(where.get(f.id)); else seer.observe(wrap);
   }
-  wrap.append(h('div.tools', f.id > 0 && seenButton(f),
-    opts.remove ? h('button.round', { type: 'button', 'aria-label': `Retirer ${f.title}`, onclick: () => { opts.remove(); wrap.remove(); } }, icon('x')) : f.id > 0 && listButton(f)));
+  wrap.append(h('div.tools', f.id > 0 && seenButton(f), f.id > 0 && markButton('likes', f),
+    opts.remove ? h('button.round', { type: 'button', 'aria-label': `Retirer ${f.title}`, onclick: () => { opts.remove(); wrap.remove(); } }, icon('x')) : f.id > 0 && listButton(f), opts.star && markButton('favorites', f)));
   return wrap;
+}
+
+/** Cœur (films likés, sans limite) et étoile (cinq favoris au plus), sur les affiches et sur la fiche. */
+const MARKS = {
+  likes: { icon: 'heart', text: 'J\'aime', yes: 'Liké', add: 'Ajouter à mes likés', drop: 'Retirer de mes likés', done: 'est dans tes films likés.', undone: 'n\'est plus dans tes films likés.' },
+  favorites: { icon: 'star', text: 'Favori', yes: 'Favori', add: 'Ajouter à mes favoris', drop: 'Retirer de mes favoris', done: 'est dans tes favoris.', undone: 'n\'est plus dans tes favoris.' },
+};
+async function mark(kind, f, on) {
+  if (kind === 'favorites' && on && S.favorites.length >= FAVS) return toast(`Tu as déjà ${FAVS} favoris. Retires-en un d'abord.`, 'bad');
+  const m = MARKS[kind], before = S[kind], film = { id: f.id, title: f.title, year: f.year, poster: f.poster, backdrop: f.backdrop }, unseen = !S.seen[f.id];
+  S[kind] = !on ? before.filter((x) => x.id !== f.id) : kind === 'likes' ? [film, ...before] : [...before, film];
+  paintMarks(f.id);
+  try {
+    const r = await api(kind, { film, on });
+    S[kind] = r[kind]; S.seen = r.seen;
+    if (on && unseen) { paintSeen(f.id); checkTrophies(); }
+    toast(`« ${f.title} » ${on ? m.done : m.undone}`);
+  } catch (e) { S[kind] = before; toast(e.message, 'bad'); }
+  paintMarks(f.id);
+}
+function markButton(kind, f, big) {
+  const m = MARKS[kind], b = h(big ? 'button.btn.big' : 'button.round', { type: 'button', 'data-mark': kind, 'data-id': f.id, onclick: () => mark(kind, f, !marked(kind, f.id)) });
+  b._paint = () => {
+    const on = marked(kind, f.id);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    fill(b, icon(m.icon), big && (on ? m.yes : m.text));
+    if (!big) { b.title = on ? m.drop : m.add; b.setAttribute('aria-label', `${b.title} : ${f.title}`); }
+  };
+  b._paint();
+  return b;
+}
+/** Met à jour les boutons et les affiches de ce film, l'étagère des favoris et le nombre de likés. */
+function paintMarks(id) {
+  for (const b of page.querySelectorAll(`[data-mark][data-id="${id}"]`)) b._paint();
+  for (const w of page.querySelectorAll(`[data-film="${id}"]`)) { w.classList.toggle('aime', marked('likes', id)); w.classList.toggle('favori', marked('favorites', id)); }
+  $('#favs')?._paint();
+  const tab = page.querySelector('.chip[data-key="likes"]');
+  if (tab) fill(tab, 'Likés', S.likes.length > 0 && h('span.n', String(S.likes.length)));
 }
 
 /** « + » au survol d'une affiche : ajoute à Ma liste ; devient une coche quand le film y est. */
@@ -185,7 +229,8 @@ function row(title, cards, more) {
 const skeleton = (n = 12) => h('div.grid.wait', { 'aria-label': 'Chargement' }, Array.from({ length: n }, () => h('div.card', h('span.poster'))));
 const empty = (title, text, ...actions) => h('div.empty', h('h2', title), text && h('p', text), actions.length > 0 && h('div.actions', actions));
 function failure(e, retry) {
-  if (e.code === 'nokey' || e.code === 'auth') return empty('Le catalogue a besoin d\'une clé TMDB', e.message, h('a.btn', { href: '#/reglages' }, 'Ouvrir les réglages'));
+  if (e.code === 'nokey') return empty('Il manque ta clé TMDB', 'Elle est gratuite, et sans elle Nexus ne peut pas afficher les films.', h('button.btn', { type: 'button', onclick: askKey }, 'Ajouter ma clé'));
+  if (e.code === 'auth') return empty('TMDB refuse ta clé', e.message, h('button.btn', { type: 'button', onclick: askKey }, 'Changer ma clé'));
   return empty('Impossible d\'afficher cette page', e.message, retry && h('button.btn', { type: 'button', onclick: retry }, 'Réessayer'));
 }
 const continuing = () => [
@@ -332,7 +377,7 @@ async function film(my, id) {
         f.logo ? h('h1.has-logo', h('img', { src: img(f.logo, 'logo'), alt: f.title, onerror: (e) => e.target.replaceWith(f.title) })) : h('h1', f.title),
         h('p.meta', [f.year, runtime(f.runtime), f.vote ? `${String(f.vote).replace('.', ',')} / 10` : '', f.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')),
         h('div.actions', main, b?.kind === 'app' && file && h('a.btn.big', { href: '#/lecture/' + file.fid }, icon('disk'), 'Lire depuis le disque'),
-          f.trailer && h('button.btn.big', { type: 'button', onclick: () => trailer(f) }, icon('film'), 'Bande-annonce'), listBtn, seenBtn), hint)),
+          f.trailer && h('button.btn.big', { type: 'button', onclick: () => trailer(f) }, icon('film'), 'Bande-annonce'), listBtn, seenBtn, markButton('likes', mini, true), markButton('favorites', mini, true)), hint)),
     h('div.cols',
       h('div', f.logo && h('p.eyebrow', f.title), f.tagline && h('p.tagline', f.tagline), h('p.lead', f.overview || 'Pas de résumé disponible.'),
         h('dl.facts', f.directors.length > 0 && [h('dt', 'Réalisation'), h('dd', f.directors.join(', '))], f.original && [h('dt', 'Titre original'), h('dd', f.original)])),
@@ -385,38 +430,14 @@ function pasteLink(f, p, l) {
 }
 
 /* ---------- recherche ---------- */
-const wantsUsers = (params) => params.get('type') === 'utilisateurs' && S.config.profiles;
-const searchUrl = (q, users) => '#/recherche?' + new URLSearchParams({ ...(q && { q }), ...(users && { type: 'utilisateurs' }) });
-
-/** Choisit ce qu'on cherche : des films ou des utilisateurs. Absent tant que Nexus n'a pas de serveur pour les profils. */
-function seekSwitch(q, users) {
-  if (!S.config.profiles) return null;
-  const n = h('span.n');
-  if (q.length > 1) people(q).then((list) => { n.textContent = list.length >= 24 ? '24+' : list.length; }).catch(() => {});
-  const go = (to) => { if (to === users) return; history.replaceState(history.state, '', searchUrl(q, to)); current = location.hash; scrollTo(0, 0); render(); };
-  return h('div.search-for', { role: 'group', 'aria-label': 'Que veux-tu chercher ?' },
-    h('button', { type: 'button', 'aria-pressed': String(!users), onclick: () => go(false) }, 'Films'),
-    h('button', { type: 'button', 'aria-pressed': String(users), onclick: () => go(true) }, 'Utilisateurs', n));
-}
-async function searchUsers(my, q) {
-  const show = (...body) => fill(page, h('div.results.users', h('header.page-head', h('h1', q ? `« ${q} »` : 'Trouver un utilisateur'), seekSwitch(q, true)), body));
-  if (q.length < 2) { show(h('p.dim', 'Écris au moins 2 lettres de son pseudo ou de son nom dans la barre de recherche. Seules les personnes qui ont rendu leur profil visible apparaissent ici.')); setTimeout(() => { if (my === route) $('#q').focus({ preventScroll: true }); }); return; }
-  if (!page.querySelector('.results.users')) show(h('p.dim', 'Je cherche…'));
-  try {
-    const list = await people(q);
-    if (my === route) show(list.length ? h('div.members', list.map(memberCard)) : empty(`Aucun utilisateur pour « ${q} »`, 'Vérifie le pseudo, ou demande à cette personne si son profil est visible.'));
-  } catch (e) { if (my === route) show(failure(e, () => render())); }
-}
 async function search(my, params) {
   const q = params.get('q') || '';
   if ($('#q') !== document.activeElement) $('#q').value = q;
-  if (wantsUsers(params)) return searchUsers(my, q.trim());
-  if (q.trim().length < 2 && S.config.profiles) { fill(page, h('div.results', h('header.page-head', h('h1', 'Rechercher un film'), seekSwitch(q, false)), h('p.dim', 'Écris un titre dans la barre de recherche.'))); return; }
-  if (!page.querySelector('.results:not(.users)')) fill(page, h('div.results', S.config.profiles && h('header.page-head', h('h1', `« ${q} »`), seekSwitch(q, false)), skeleton()));
+  if (!page.querySelector('.results')) fill(page, h('div.results', skeleton()));
   let r, provs;
   try { [r, provs] = await Promise.all([remember('q:' + q.toLowerCase(), () => api('search?q=' + encodeURIComponent(q))), remember('providers', () => api('providers'), 1e9).catch(() => ({ providers: S.config.known }))]); } catch (e) { if (my === route) fill(page, h('div.results', failure(e, () => render()))); return; }
   if (my !== route) return;
-  if (!r.films.length && !r.files.length) { fill(page, h('div.results', S.config.profiles && h('header.page-head', h('h1', `« ${q} »`), seekSwitch(q, false)), empty(`Aucun film pour « ${q} »`, 'Vérifie l\'orthographe, ou essaie avec le titre original.'))); return; }
+  if (!r.films.length && !r.files.length) { fill(page, h('div.results', empty(`Aucun film pour « ${q} »`, 'Vérifie l\'orthographe, ou essaie avec le titre original.'))); return; }
 
   const filter = (r.filter ??= new Set()); // vide = tout ; sinon plateformes cochées, et/ou « disque »
   const topBox = h('div');
@@ -444,7 +465,7 @@ async function search(my, params) {
     [['tout', 'Tout'], ['applis', 'Mes applis'], ...S.config.services.map((k) => provs.providers.find((p) => p.key === k)).filter(Boolean).map((p) => [p.key, p.name]), S.library.length > 0 && ['disque', 'Mon disque']].filter(Boolean)
       .map(([k, t]) => h('button.chip', { type: 'button', 'data-key': k, 'aria-pressed': String(k === 'tout'), onclick: () => choose(k) }, t)));
   fill(page, h('div.results',
-    h('header.page-head', h('h1', `« ${q} »`), seekSwitch(q, false), chips),
+    h('header.page-head', h('h1', `« ${q} »`), chips),
     r.offline && h('p.dim', 'Pas de connexion : je n\'affiche que les films de ton disque.'),
     topBox, r.files.length > 0 && h('section', h('h2', 'Fichiers sur ton disque'), h('ul.files', r.files.map(fileRow))), box, none));
   if (filter.size) sync();
@@ -619,9 +640,11 @@ function paintMe() { fill($('#me'), face()); $('#me').setAttribute('aria-label',
 /** Tris du profil. Chaque tri part dans son sens habituel : A → Z, ou le plus récent d'abord. */
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, ignorePunctuation: true, sensitivity: 'base' });
 const released = (f) => f.date || f.year || '';
+const rank = (id) => (marked('favorites', id) ? 0 : marked('likes', id) ? 1 : 2);
 const SORTS = {
   date: (a, b) => (b.at || 0) - (a.at || 0) || byTitle(a, b),
   titre: byTitle,
+  favoris: (a, b) => rank(a.id) - rank(b.id) || byTitle(a, b), // les favoris, puis les likés, puis le reste
   sortie: (a, b) => (released(b) > released(a)) - (released(b) < released(a)) || byTitle(a, b),
 };
 const pref = { get: () => { try { return JSON.parse(localStorage.getItem('tri')) || {}; } catch { return {}; } }, set: (v) => { try { localStorage.setItem('tri', JSON.stringify(v)); } catch { /* sans importance */ } } };
@@ -630,27 +653,87 @@ const day = (t) => new Date(t).toLocaleDateString('fr-BE', { day: 'numeric', mon
 async function profile(my, params) {
   const { films } = await api('vus');
   if (my !== route) return;
-  const resume = continuing(), view = ['liste', 'reprise'].includes(params.get('vue')) ? params.get('vue') : 'vus';
+  const resume = continuing(), view = ['likes', 'liste', 'reprise'].includes(params.get('vue')) ? params.get('vue') : 'vus';
   const tab = (key, text, n) => h('button.chip', { type: 'button', 'data-key': key, 'aria-pressed': String(view === key), onclick: () => swap('#/profil' + (key === 'vus' ? '' : '?vue=' + key), key) }, text, n > 0 && h('span.n', String(n)));
   const avatar = h('button.avatar', { type: 'button', 'aria-label': 'Changer la photo de profil', onclick: editProfile }, face(), h('span.cam', icon('edit')));
   const sort = { by: 'date', back: false, ...pref.get() };
   if (!SORTS[sort.by]) sort.by = 'date';
   const change = (o, key) => { pref.set({ ...sort, ...o }); swap(location.hash, key); };
   const ordered = (list) => { const out = [...list].sort(SORTS[sort.by]); return sort.back ? out.reverse() : out; };
-  const cups = showcase(my), sorter = (view === 'vus' ? films : view === 'liste' ? S.list : []).length > 1 && h('div.sorter',
+  const cups = showcase(my), sorter = (view === 'vus' ? films : view === 'likes' ? S.likes : view === 'liste' ? S.list : []).length > 1 && h('div.sorter',
     h('label.pick', h('span', 'Trier par'), h('select', { 'data-key': 'tri', onchange: (e) => change({ by: e.target.value, back: false }, 'tri') },
-      [['titre', 'Alphabet'], ['date', view === 'vus' ? 'Date de visionnage' : 'Date d\'ajout'], ['sortie', 'Date de sortie']].map(([v, t]) => h('option', { value: v, selected: v === sort.by }, t)))),
+      [['titre', 'Alphabet'], ['date', view === 'vus' ? 'Date de visionnage' : 'Date d\'ajout'], ['sortie', 'Date de sortie'], view === 'vus' && ['favoris', 'Favoris, likés, vus'], view === 'likes' && ['favoris', 'Favoris d\'abord']].filter(Boolean).map(([v, t]) => h('option', { value: v, selected: v === sort.by }, t)))),
     h('button.round', { type: 'button', 'data-key': 'sens', 'aria-label': 'Inverser l\'ordre', title: 'Inverser l\'ordre', 'aria-pressed': String(sort.back), onclick: () => change({ back: !sort.back }, 'sens') }, icon('swap')));
   const lb = h('button.btn', { type: 'button', onclick: () => letterboxd() }, icon('down'), 'Importer de Letterboxd');
   fill(page,
-    h('header.profile' + (S.profile.banner ? '.with-banner' : ''), S.profile.banner && h('div.banner', bannerImg()), h('div.who', avatar, h('div', h('div.name-line', h('h1', S.profile.name || 'Mon profil'), S.profile.tag && tagPill(S.profile.tag, S.profile.tagColor)), h('p.dim', `${plural(films.length, 'film')} ${films.length > 1 ? 'vus' : 'vu'} · ${S.list.length} dans ma liste`)),
-      h('div.actions', h('button.btn', { type: 'button', onclick: editProfile }, icon('edit'), 'Modifier'), S.config.profiles && [shareButton(), h('a.btn', { href: searchUrl('', true) }, icon('search'), 'Trouver un utilisateur')], films.length > 0 && lb))),
-    cups.shelf,
-    h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
-    view === 'vus' ? (films.length ? h('div.all-seen', grid(ordered(films).map((f) => card(f, sort.by === 'date' ? { sub: `Vu le ${day(f.at)}` } : {}))))
+    h('header.profile' + (S.profile.banner ? '.with-banner' : ''), S.profile.banner && h('div.banner', bannerImg()), h('div.who', avatar, h('div', h('div.name-line', h('h1', S.profile.name || 'Mon profil'), S.profile.tag && tagPill(S.profile.tag, S.profile.tagColor)), h('p.dim', `${plural(films.length, 'film')} ${films.length > 1 ? 'vus' : 'vu'} · ${S.likes.length > 0 ? `${plural(S.likes.length, 'liké')} · ` : ''}${S.list.length} dans ma liste`)),
+      h('div.actions', h('button.btn', { type: 'button', onclick: editProfile }, icon('edit'), 'Modifier'), h('button.btn', { type: 'button', onclick: () => shareCard(films.length) }, icon('share'), 'Partager'), films.length > 0 && lb))),
+    favShelf(films), cups.shelf,
+    h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('likes', 'Likés', S.likes.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
+    view === 'vus' ? (films.length ? h('div.all-seen', grid(ordered(films).map((f) => card(f, { star: true, sub: sort.by === 'date' ? `Vu le ${day(f.at)}` : '' }))))
       : empty('Aucun film vu pour l\'instant', 'Survole une affiche et clique sur l\'œil pour dire que tu l\'as vu, ou reprends d\'un coup tous tes films notés sur Letterboxd.', lb))
+    : view === 'likes' ? (S.likes.length ? h('div.all-liked', grid(ordered(S.likes).map((f) => card(f, { star: true })))) : empty('Aucun film liké pour l\'instant', 'Survole l\'affiche d\'un film que tu as aimé et clique sur le cœur.'))
     : view === 'liste' ? (S.list.length ? grid(ordered(S.list).map((f) => card(f, { text: true }))) : empty('Ta liste est vide', 'Survole une affiche et clique sur « + » pour garder un film de côté.', h('a.btn', { href: '#/parcourir' }, 'Parcourir les films')))
     : resume.length ? grid(resume) : empty('Rien à reprendre', 'Les films que tu lances depuis Nexus Films apparaîtront ici.'));
+}
+
+/** Les cinq films favoris, en haut du profil. */
+function favShelf(films) {
+  const choose = () => {
+    const left = h('p.dim', { role: 'status' }), box = h('div.pick-films'), plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const all = [...new Map([...S.favorites, ...[...S.likes].sort(byTitle), ...[...films].sort(byTitle)].map((f) => [f.id, f])).values()];
+    const find = h('input.field', { type: 'search', placeholder: 'Chercher dans tes films', 'aria-label': 'Chercher dans tes films', autocomplete: 'off', oninput: () => list() });
+    const look = () => {
+      const free = FAVS - S.favorites.length;
+      left.textContent = free ? `Clique sur un film pour l'ajouter ou le retirer. ${plural(free, 'place')} ${free > 1 ? 'libres' : 'libre'}.` : 'Tes 5 places sont prises. Clique sur un favori pour le retirer.';
+      box.classList.toggle('full', !free);
+      for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(marked('favorites', Number(b.dataset.id))));
+    };
+    const list = () => {
+      const hits = all.filter((f) => plain(f.title).includes(plain(find.value.trim())));
+      fill(box, hits.length ? hits.map((f) => h('button', { type: 'button', 'data-id': f.id, 'aria-label': f.title, onclick: async () => { await mark('favorites', f, !marked('favorites', f.id)); look(); } },
+        f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy' }) : h('b', f.title), h('span.mark', icon('star')))) : h('p.dim', all.length ? 'Aucun de tes films ne porte ce titre.' : 'Marque d\'abord des films comme vus ou likés.'));
+      look();
+    };
+    list();
+    dialog('Mes favoris', [left, find, box], 'cups-dlg');
+  };
+  const shelf = h('section.shelf', { id: 'favs', 'aria-label': 'Mes favoris' });
+  shelf._paint = () => fill(shelf, h('header', h('h2', 'Mes favoris'), h('button.btn', { type: 'button', onclick: choose }, 'Choisir mes favoris')),
+    h('div.favs', Array.from({ length: FAVS }, (_, i) => S.favorites[i]).map((f) => (f
+      ? h('a.fav', { href: '#/film/' + f.id, 'aria-label': f.title }, (f.backdrop || f.poster) && h('img', { src: img(f.backdrop || f.poster, f.backdrop ? 'backdrop' : 'poster'), alt: '', onerror: (e) => e.target.remove() }), h('span', f.title))
+      : h('button.fav.free', { type: 'button', onclick: choose }, icon('star'), 'Place libre')))));
+  shelf._paint();
+  return shelf;
+}
+
+/** « Partager » : la carte de visite du profil, à copier ou à enregistrer. */
+async function shareCard(seen) {
+  const p = S.profile, view = h('div.my-card', { role: 'status' }, h('p.dim', 'Je prépare ta carte…'));
+  let png = null;
+  const copy = h('button.btn.play', { type: 'button', disabled: true, onclick: async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); toast('Carte copiée. Colle-la dans une conversation avec Ctrl + V.'.replace('Ctrl', S.config.system === 'mac' ? 'Cmd' : 'Ctrl')); } catch { toast('La copie n\'a pas marché. Enregistre l\'image à la place.', 'bad'); }
+  } }, icon('copy'), 'Copier l\'image');
+  const save = h('button.btn', { type: 'button', disabled: true, onclick: async () => {
+    save.disabled = true;
+    try { toast(`« ${(await upload('carte', png)).name} » est dans tes Téléchargements.`); } catch (e) { toast(e.message, 'bad'); }
+    save.disabled = false;
+  } }, icon('down'), 'Enregistrer');
+  const missing = [!S.favorites.length && 'des favoris', !exposed().length && 'des trophées dans ta vitrine'].filter(Boolean);
+  dialog('Ma carte de visite', [view, h('div.actions', copy, save), missing.length > 0 && h('p.dim', `Choisis ${missing.join(' et ')} sur ton profil pour les voir aussi sur ta carte.`)], 'card-dlg');
+  try {
+    const cups = exposed().length ? (await remember('coupes', () => api('trophees'), 60_000)).trophies : [];
+    const b = p.banner || '';
+    const canvas = await drawCard({
+      name: p.name || 'Mon profil', tag: p.tag || '', colors: TAGS[p.tagColor] || TAGS.blanc, seen,
+      face: p.avatar ? avatarUrl(p.avatar) : p.photo ? myPhoto() : '', banner: b.startsWith('perso:') ? '/profil/banniere.jpg?v=' + b.slice(6) : img(b, 'hero'), bannerY: p.bannerY ?? 50,
+      films: S.favorites, cups: exposed().map((id) => cups.find((t) => t.id === id)).filter(Boolean).map((t) => ({ name: t.name, src: `/assets/trophees/${t.id}.webp` })),
+    });
+    png = await new Promise((done, no) => canvas.toBlob((x) => (x ? done(x) : no(new Error('La carte n\'a pas pu être créée.'))), 'image/png'));
+    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', `Carte de visite de ${p.name || 'mon profil'}`);
+    fill(view, canvas);
+    copy.disabled = save.disabled = false;
+  } catch (e) { fill(view, failure(e)); }
 }
 
 /** N'importe quelle image devient un petit carré centré, enregistré seulement sur ce PC. */
@@ -745,70 +828,7 @@ function editProfile() {
     h('section', h('h3', 'Nom et tag'), name, tag, h('div.tag-line', colors, h('button.btn.play', { type: 'submit' }, 'Enregistrer'))),
     h('section', h('h3', 'Bannière'), h('div.actions', button('Choisir une image', () => wide.click()), open, dropBanner), wide, frame, gallery),
     h('section', h('h3', 'Photo'), h('div.actions', button('Choisir une photo', () => photo.click()), dropPhoto), photo, S.avatars.length > 0 && choices),
-    h('p.dim', S.config.profiles ? 'Tes images restent sur ton ordinateur, sauf si tu rends ton profil visible.' : 'Tes images restent sur ton ordinateur.')), 'me-dlg');
-}
-
-/* ---------- profils visibles ---------- */
-const people = (q) => remember('gens:' + q.toLowerCase(), async () => (await api('membres?q=' + encodeURIComponent(q))).membres, 30_000);
-const memberName = (p) => p.name || '@' + p.pseudo;
-function memberFace(p) {
-  const plain = () => h('span', memberName(p).replace('@', '')[0].toUpperCase());
-  const src = p.avatar ? avatarUrl(p.avatar) : p.photo ? `/membres/${p.pseudo}/photo.jpg?v=${p.photo}` : '';
-  return src ? h('img', { src, alt: '', loading: 'lazy', onerror: (e) => e.target.replaceWith(plain()) }) : plain();
-}
-const memberCard = (p) => h('a.member', { href: p.me ? '#/profil' : '#/membre/' + p.pseudo }, h('span.avatar', memberFace(p)),
-  h('span.txt', h('span.name-line', h('b', memberName(p)), p.tag && tagPill(p.tag, p.tagColor)), h('span', ['@' + p.pseudo + (p.me ? ' (toi)' : ''), p.seen !== null && plural(p.seen, 'film vu', 'films vus'), p.trophies !== null && plural(p.trophies, 'trophée')].filter(Boolean).join(' · '))));
-
-/** Bouton du profil : dit si je suis visible, et ouvre le réglage. */
-function shareButton() {
-  const text = h('span', 'Rendre visible'), b = h('button.btn', { type: 'button', onclick: async () => { try { share(await api('partage')); } catch (e) { toast(e.message, 'bad'); } } }, icon('user'), text);
-  api('partage').then((s) => { if (s.pseudo) text.textContent = 'Visible : @' + s.pseudo + (s.problem ? ' (à vérifier)' : ''); if (s.problem) b.title = s.problem; }).catch(() => {});
-  return b;
-}
-function share(s) {
-  const pseudo = h('input.field', { value: s.pseudo || S.profile.name.normalize('NFD').replace(/[^\w]/g, '').toLowerCase().slice(0, 20), maxLength: 20, placeholder: 'par exemple nico_films', 'aria-label': 'Ton pseudo', autocomplete: 'off', spellcheck: false });
-  const boxes = [['seen', 'Mes films vus'], ['list', 'Ma liste'], ['trophies', 'Mes trophées']].map(([k, t]) => [k, h('input', { type: 'checkbox', checked: s.shows[k] }), t]);
-  const go = h('button.btn.play', { type: 'submit' }, s.pseudo ? 'Enregistrer' : 'Rendre mon profil visible');
-  const act = async (data, done) => {
-    go.disabled = true;
-    try { await api('partage', data); d.close(); toast(done); render(true); } catch (e) { toast(e.message, 'bad'); }
-    go.disabled = false;
-  };
-  const d = dialog(s.pseudo ? 'Mon profil visible' : 'Rendre mon profil visible', h('form.edit-me', { onsubmit: (e) => { e.preventDefault(); act({ pseudo: pseudo.value, shows: Object.fromEntries(boxes.map(([k, b]) => [k, b.checked])) }, 'Ton profil est visible.'); } },
-    h('p', 'Toutes les personnes qui ont Nexus pourront le trouver avec ton pseudo ou ton nom, et le regarder.'),
-    s.problem && h('p.warn', s.problem),
-    h('section', h('h3', 'Pseudo'), pseudo, h('p.dim', '3 à 20 lettres sans accent, chiffres ou « _ ».')),
-    h('section', h('h3', 'Ce que les autres voient'), h('div.shows', boxes.map(([, b, t]) => h('label', b, t))), h('p.dim', 'Ton nom, ton tag, ta photo et ta bannière sont toujours montrés. Tes notes, tes dates de visionnage et les fichiers de ton ordinateur ne sont jamais envoyés.')),
-    h('div.actions', go, s.pseudo && h('button.btn', { type: 'button', onclick: () => act({ visible: false }, 'Ton profil est privé. Il est effacé du serveur.') }, 'Redevenir privé'))), 'me-dlg');
-}
-
-/** Le profil de quelqu'un d'autre : mêmes rubriques que le mien, sans rien pouvoir changer. */
-async function member(my, name, params) {
-  const p = await remember('membre:' + name, () => api('membre/' + encodeURIComponent(name)), 60_000);
-  if (my !== route) return;
-  if (p.me) { history.replaceState(history.state, '', '#/profil'); current = location.hash; return profile(my, params); }
-  const cups = p.trophies && (await remember('coupes', () => api('trophees'), 60_000).catch(() => ({ trophies: [] }))).trophies;
-  if (my !== route) return;
-  const got = cups ? cups.filter((t) => p.trophies.includes(t.id)) : [], best = p.best.map((id) => got.find((t) => t.id === id)).filter(Boolean);
-  const tabs = [p.seen && ['vus', 'Films vus', p.seen.length], p.list && ['liste', 'Sa liste', p.list.length], cups && ['trophees', 'Trophées', got.length]].filter(Boolean);
-  const view = tabs.find(([k]) => k === params.get('vue'))?.[0] || tabs[0]?.[0], list = view === 'vus' ? p.seen : view === 'liste' ? p.list : [];
-  const sort = { by: ['titre', 'sortie'].includes(params.get('tri')) ? params.get('tri') : 'recent', back: params.get('sens') === 'inverse' };
-  const to = (o) => { const n = { vue: view, tri: sort.by, sens: sort.back ? 'inverse' : '', ...o }; return `#/membre/${p.pseudo}?` + new URLSearchParams(Object.entries(n).filter(([, v]) => v)); };
-  const ordered = sort.by === 'recent' ? [...list] : [...list].sort(SORTS[sort.by]);
-  if (sort.back) ordered.reverse();
-  const both = p.seen ? p.seen.filter((f) => S.seen[f.id]).length : 0;
-  const cover = p.ownBanner ? `/membres/${p.pseudo}/banniere.jpg?v=${p.ownBanner}` : p.banner ? img(p.banner, 'hero') : '';
-  document.title = `${memberName(p)} · Nexus Films`;
-  fill(page,
-    h('header.profile' + (cover ? '.with-banner' : ''), cover && h('div.banner', h('img', { src: cover, alt: '', vars: { '--y': p.bannerY + '%' }, onerror: (e) => e.target.remove() })),
-      h('div.who', h('span.avatar', memberFace(p)), h('div', h('div.name-line', h('h1', memberName(p)), p.tag && tagPill(p.tag, p.tagColor)), h('p.dim', ['@' + p.pseudo, both > 0 && plural(both, 'film vu en commun', 'films vus en commun')].filter(Boolean).join(' · '))))),
-    best.length > 0 && h('section.shelf', { 'aria-label': 'Sa vitrine' }, h('header', h('h2', 'Sa vitrine')), h('div.spots3', best.map((t) => h('div.spot', cup(t), h('span', h('b', t.name), h('span', t.note), h('span.goal', t.text)))))),
-    tabs.length > 0 && h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tabs.map(([k, t, n]) => h('button.chip', { type: 'button', 'data-key': k, 'aria-pressed': String(view === k), onclick: () => swap(to({ vue: k }), k) }, t, n > 0 && h('span.n', String(n)))),
-      list.length > 1 && h('div.sorter', h('label.pick', h('span', 'Trier par'), h('select', { 'data-key': 'tri', onchange: (e) => swap(to({ tri: e.target.value, sens: '' }), 'tri') }, [['titre', 'Alphabet'], ['recent', view === 'vus' ? 'Vus récemment' : 'Ajoutés récemment'], ['sortie', 'Date de sortie']].map(([v, t]) => h('option', { value: v, selected: v === sort.by }, t)))),
-        h('button.round', { type: 'button', 'data-key': 'sens', 'aria-label': 'Inverser l\'ordre', title: 'Inverser l\'ordre', 'aria-pressed': String(sort.back), onclick: () => swap(to({ sens: sort.back ? '' : 'inverse' }), 'sens') }, icon('swap')))),
-    !tabs.length ? empty('Rien à voir ici', 'Cette personne ne montre ni ses films, ni sa liste, ni ses trophées.')
-      : view === 'trophees' ? (got.length ? h('div.cup-grid', got.map((t) => h('div.cup-tile.got', cup(t), h('span.about', h('b', t.name), h('span.note', t.note), h('span.goal', t.text))))) : empty('Aucun trophée pour l\'instant'))
-      : ordered.length ? grid(ordered.map((f) => card(f))) : empty(view === 'vus' ? 'Aucun film vu pour l\'instant' : 'Sa liste est vide'));
+    h('p.dim', 'Tes images restent sur ton ordinateur.')), 'me-dlg');
 }
 
 /* ---------- trophées ---------- */
@@ -938,23 +958,53 @@ function letterboxd() {
 /* ---------- réglages ---------- */
 const REGIONS = { BE: 'Belgique', FR: 'France', LU: 'Luxembourg', CH: 'Suisse', NL: 'Pays-Bas', DE: 'Allemagne', ES: 'Espagne', IT: 'Italie', GB: 'Royaume-Uni', CA: 'Canada', US: 'États-Unis' };
 
-/** Premier lancement : prénom, applis et pays. Tout se change ensuite dans le profil et les réglages. */
+const TMDB = 'https://www.themoviedb.org/';
+/** Explique où trouver sa clé TMDB et la fait vérifier. Elle n'est enregistrée que si TMDB l'accepte. */
+function keyForm(done) {
+  const key = h('input.field', { type: 'text', autocomplete: 'off', placeholder: 'Colle ta clé ici', 'aria-label': 'Ta clé TMDB' });
+  key.spellcheck = false;
+  const wrong = h('p.warn', { role: 'alert', hidden: true }), go = h('button.btn.play', { type: 'submit' }, 'Vérifier ma clé');
+  const link = (path, text) => h('a', { href: TMDB + path, target: '_blank', rel: 'noopener' }, text);
+  return h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    go.disabled = true; go.textContent = 'Vérification…'; wrong.hidden = true;
+    try { S.config = await api('config', { tmdbKey: key.value }); done(); return; } catch (err) { wrong.textContent = err.message; wrong.hidden = false; key.select(); }
+    go.disabled = false; go.textContent = 'Vérifier ma clé';
+  } }, h('p.dim', 'Les affiches et les infos des films viennent de TMDB, un site gratuit. Il te faut ta propre clé, gratuite elle aussi. C\'est à faire une seule fois.'),
+    h('ol.steps',
+      h('li', link('signup', 'Crée un compte sur TMDB'), ' et confirme ton adresse e-mail.'),
+      h('li', link('settings/api', 'Ouvre la page API'), ' et demande une clé « Developer », pour un usage personnel.'),
+      h('li', 'Copie la clé API que TMDB te donne, puis colle-la ici.')),
+    key, wrong, go, h('p.dim', 'Ta clé reste sur cet ordinateur. Ne la donne à personne.'));
+}
+const ready = () => { mem.clear(); where.clear(); render(); };
+function askKey() {
+  const d = dialog('Ta clé TMDB', keyForm(() => { d.close(); toast('Clé enregistrée.'); ready(); }), 'hello');
+}
+
+/** Premier lancement : pseudo, applis et pays, puis clé TMDB. Tout se change ensuite dans le profil et les réglages. */
 function welcome() {
-  const zone = REGIONS[S.config.country] ? S.config.country : 'BE';
-  const name = h('input.field', { maxLength: 40, placeholder: 'Ton nom', 'aria-label': 'Ton nom', autocomplete: 'off' });
+  const zone = REGIONS[S.config.country] ? S.config.country : 'BE', two = !S.config.catalogue;
+  const name = h('input.field', { maxLength: 40, required: true, placeholder: 'Ton pseudo', 'aria-label': 'Ton pseudo', autocomplete: 'off', value: S.profile.name, oninput: () => name.setCustomValidity('') });
   const boxes = S.config.known.map((k) => h('label.app', h('input', { type: 'checkbox', value: k.key }), h('span.badge.l', h('img.svg', { src: k.logo, alt: '' })), h('span', k.name)));
   const country = h('select', Object.entries(REGIONS).map(([k, v]) => h('option', { value: k, selected: k === zone }, v)));
+  const finish = () => { d.close(); toast(`C'est prêt, ${S.profile.name} !`); ready(); };
   const d = dialog('Bienvenue dans Nexus', h('form', { onsubmit: async (e) => {
     e.preventDefault();
+    if (!name.value.trim()) { name.setCustomValidity('Choisis un pseudo.'); name.reportValidity(); return; }
     try {
+      S.profile = (await api('profile', { name: name.value.trim() })).profile; paintMe();
       S.config = await api('config', { services: boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value), region: country.value, welcomed: true });
-      if (name.value.trim()) { S.profile = (await api('profile', { name: name.value.trim() })).profile; paintMe(); }
-      mem.clear(); where.clear(); d.close(); render();
+      if (S.config.catalogue) return finish();
+      d.querySelector('h2').textContent = 'Ta clé TMDB'; d.setAttribute('aria-label', 'Ta clé TMDB');
+      fill(d.querySelector('.dlg-body'), h('p.step', 'Étape 2 sur 2'), keyForm(finish));
+      d.scrollTop = 0; d.querySelector('.field').focus();
     } catch (err) { toast(err.message, 'bad'); }
-  } }, h('p.dim', 'Nexus te dit sur quelle appli se trouve chaque film, et l\'ouvre pour toi.'), name,
+  } }, two && h('p.step', 'Étape 1 sur 2'), h('p.dim', 'Nexus te dit sur quelle appli se trouve chaque film, et l\'ouvre pour toi.'), name,
     h('h3', 'Tes applis'), h('div.app-grid', boxes),
     h('label.pick', h('span', 'Ton pays'), country),
-    h('button.btn.play', { type: 'submit' }, 'Commencer'), h('p.dim', 'Tu pourras tout changer plus tard dans les réglages.')), 'hello');
+    h('button.btn.play', { type: 'submit' }, two ? 'Continuer' : 'Commencer'), h('p.dim', 'Tu pourras tout changer plus tard dans les réglages.')), 'hello');
+  name.focus();
 }
 async function settings(my) {
   const save = async (data, ok) => { try { S.config = await api('config', data); mem.clear(); where.clear(); if (ok) toast(ok); return true; } catch (e) { toast(e.message, 'bad'); return false; } };
@@ -966,7 +1016,6 @@ async function settings(my) {
   const sortKeys = (s) => [...new Set(s)].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const box = (key, name, logo) => h('label.app', h('input', { type: 'checkbox', checked: S.config.services.includes(key), onchange: async (e) => { const el = e.target; if (!await flip(key, el.checked)) el.checked = !el.checked; } }), h('span.badge.l', logo), h('span', name));
   const rest = providers.filter((p) => !known(p.key) && !/ (amazon|apple tv) channel$/i.test(p.name));
-  const key = h('input.field', { type: 'password', autocomplete: 'off', placeholder: 'Nouvelle clé TMDB', 'aria-label': 'Nouvelle clé TMDB' });
   fill(page, h('div.settings', h('h1', 'Réglages'),
     h('section', h('h2', 'Mes applis'), h('p.dim', 'Coche seulement celles auxquelles tu es abonné. Le bouton Lire les utilise en priorité, dans cet ordre.'),
       h('div.app-grid', S.config.known.map((k) => box(k.key, k.name, providers.find((p) => p.key === k.key)?.logo ? h('img', { src: img(providers.find((p) => p.key === k.key).logo, 'prov'), alt: '' }) : h('img.svg', { src: k.logo, alt: '' })))),
@@ -978,7 +1027,8 @@ async function settings(my) {
       !S.config.ffmpeg && (S.config.system === 'mac' ? h('p.dim', 'Nexus lit les fichiers MP4 et MOV. Pour les autres, comme les MKV, il te propose de les ouvrir avec un autre lecteur, par exemple VLC.') : h('p.warn', 'ffmpeg est introuvable : seuls les fichiers MP4 et WebM classiques pourront être lus ici.'))),
     h('section', h('h2', 'Pays'), h('p.dim', 'Les catalogues changent d\'un pays à l\'autre.'), h('label.pick', h('span', 'Mon pays'), h('select', { onchange: async (e) => { if (await save({ region: e.target.value }, 'Pays modifié.')) render(true); } }, Object.entries(REGIONS).map(([k, v]) => h('option', { value: k, selected: k === S.config.region }, v))))),
     S.config.system !== 'mac' && h('section', h('h2', 'Raccourcis'), h('p.dim', 'Pour ouvrir Nexus depuis le Bureau ou le menu Démarrer.'), h('div.actions', [['bureau', 'Mettre sur le Bureau', 'Raccourci créé sur le Bureau.'], ['menu', 'Ajouter au menu Démarrer', 'Nexus est dans le menu Démarrer.']].map(([where, text, done]) => h('button.btn', { type: 'button', onclick: async () => { try { await api('shortcut', { where }); toast(done); } catch (e) { toast(e.message, 'bad'); } } }, icon('out'), text)))),
-    h('section', h('h2', 'Catalogue'), h('p.dim', { perso: 'Connecté à TMDB avec ta clé.', nexus: 'Connecté à TMDB avec la clé de Nexus.', relais: 'Connecté à TMDB par le serveur de Nexus. Si le catalogue ne répond plus, tu peux mettre ta propre clé TMDB.' }[S.config.catalogue] || 'Il manque une clé TMDB. Elle est gratuite sur themoviedb.org, rubrique Paramètres puis API.'), h('details', { open: !S.config.catalogue }, h('summary', S.config.catalogue === 'relais' ? 'Mettre ma clé' : 'Changer la clé'), h('form.inline', { onsubmit: async (e) => { e.preventDefault(); if (await save({ tmdbKey: key.value }, 'Clé enregistrée.')) render(true); } }, key, h('button.btn', { type: 'submit' }, 'Enregistrer')))),
+    h('section', h('h2', 'Catalogue'), h('p.dim', S.config.catalogue ? 'Connecté à TMDB avec ta clé.' : 'Il manque ta clé TMDB. Elle est gratuite.'),
+      h('button.btn', { type: 'button', onclick: askKey }, S.config.catalogue ? 'Changer ma clé' : 'Mettre ma clé')),
     h('p.credit', 'Ce produit utilise l\'API TMDB mais n\'est ni approuvé ni certifié par TMDB. Disponibilités fournies par JustWatch, liens directs par Wikidata.')));
 }
 
@@ -994,8 +1044,6 @@ async function render(keepScroll) {
   $('#back').hidden = !name;
   for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   if (name !== 'recherche' && $('#q') !== document.activeElement) $('#q').value = '';
-  $('#q').placeholder = !S.config?.profiles ? 'Rechercher un film' : name === 'recherche' && wantsUsers(params) ? 'Rechercher un utilisateur' : 'Film ou utilisateur';
-  $('#q').setAttribute('aria-label', $('#q').placeholder);
   stopPlayer?.(); stopPlayer = null;
   try {
     if (!name) await home(my);
@@ -1008,7 +1056,6 @@ async function render(keepScroll) {
     else if (name === 'categories') await categories(my, params);
     else if (name === 'profil') await profile(my, params);
     else if (name === 'trophees') await trophyPage(my, params);
-    else if (name === 'membre' && S.config.profiles) await member(my, id, params);
     else if (name === 'reglages') await settings(my);
     else if (name === 'lecture') stopPlayer = openPlayer(page, id, { leave: leavePlayer });
     else location.hash = '#/';
@@ -1050,7 +1097,7 @@ addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); i
 addEventListener('mousedown', (e) => { if (e.button === 3) e.preventDefault(); });
 
 let typingTimer;
-const goSearch = () => { const q = $('#q').value.trim(); if (q.length > 1) { const here = location.hash.startsWith('#/recherche'), to = searchUrl(q, here && wantsUsers(new URLSearchParams(location.hash.split('?')[1]))); if (here) { history.replaceState(history.state, '', to); current = location.hash; scrollTo(0, 0); render(); } else location.hash = to; } };
+const goSearch = () => { const q = $('#q').value.trim(); if (q.length > 1) { const to = '#/recherche?q=' + encodeURIComponent(q); if (location.hash.startsWith('#/recherche')) { history.replaceState(history.state, '', to); current = location.hash; scrollTo(0, 0); render(); } else location.hash = to; } };
 $('#q').addEventListener('input', () => { clearTimeout(typingTimer); typingTimer = setTimeout(goSearch, 280); });
 $('#search').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typingTimer); goSearch(); });
 addEventListener('keydown', (e) => {
@@ -1091,5 +1138,5 @@ try {
   live();
   render();
   checkTrophies(9000);
-  if (S.config.welcome) welcome();
+  if (S.config.welcome) welcome(); else if (!S.config.catalogue) askKey();
 } catch (e) { fill(page, failure(e, () => location.reload())); }
