@@ -1,0 +1,19 @@
+METTRE NEXUS FILMS À JOUR SUR MAC
+
+Pour ceux qui ont déjà Nexus. Tes films vus, ta liste, tes favoris, ton
+profil et ta clé TMDB sont gardés.
+
+1. Ouvre « Mettre à jour Nexus ». Le Mac va le bloquer la première fois,
+   car Nexus n'est pas enregistré chez Apple. Ferme ce message.
+
+2. Va dans Réglages Système, puis « Confidentialité et sécurité ».
+   Descends jusqu'à « Mettre à jour Nexus » et clique sur
+   « Ouvrir quand même ».
+
+3. Clique sur « Mettre à jour », puis sur « Ouvrir Nexus ».
+
+4. Si Nexus te le demande, accepte de télécharger FFmpeg (environ 50 Mo) :
+   c'est lui qui lit les films enregistrés sur ton Mac.
+
+Ensuite, tu peux jeter « Mettre à jour Nexus ».
+Si ça ne marche pas, envoie une photo du message affiché.

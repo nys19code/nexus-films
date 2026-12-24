@@ -14,15 +14,17 @@ https://github.com/user-attachments/assets/12198ee4-e6e3-429f-b2ae-0e51d099241e
 
 ## Télécharger
 
-| Ordinateur | Fichier |
-| --- | --- |
-| Windows | [**Installer Nexus.exe**](installateurs/Installer%20Nexus.exe?raw=true) (153 Mo) |
-| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac.zip**](installateurs/Nexus%20pour%20Mac.zip?raw=true) (2,5 Mo) |
+| Ordinateur | Tu n'as pas encore Nexus | Tu as déjà Nexus |
+| --- | --- | --- |
+| Windows | [**Installer Nexus.exe**](installateurs/Installer%20Nexus.exe?raw=true) (153 Mo) | [**Mettre à jour Nexus.exe**](installateurs/Mettre%20%C3%A0%20jour%20Nexus.exe?raw=true) (2,7 Mo) |
+| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac.zip**](installateurs/Nexus%20pour%20Mac.zip?raw=true) (2,5 Mo) | [**Mettre à jour Nexus (Mac).zip**](installateurs/Mettre%20%C3%A0%20jour%20Nexus%20%28Mac%29.zip?raw=true) (2,5 Mo) |
+
+La mise à jour remplace seulement l'application : les films vus, la liste, les favoris, le profil et la clé TMDB sont gardés.
 
 - **Windows** : ouvre le fichier. Si « Windows a protégé votre ordinateur » s'affiche, clique sur « Informations complémentaires », puis « Exécuter quand même » : Nexus n'est pas enregistré chez Microsoft.
-- **Mac** : ouvre le fichier et suis `Lisez-moi.txt`. Le Mac bloque Nexus à la première ouverture, il faut l'autoriser une fois.
+- **Mac** : ouvre le fichier et suis `Lisez-moi.txt`. Le Mac bloque Nexus, puis la mise à jour, à leur première ouverture : il faut les autoriser une fois. Nexus télécharge ensuite Node.js et FFmpeg, qui lit les films enregistrés sur le Mac.
 - **Premier lancement** : choisis ton pseudo, tes applis et ton pays, puis colle ta clé TMDB. Elle est gratuite, et Nexus explique où la trouver.
-- **Déjà une ancienne version ?** Installe celle-ci par-dessus : les films vus, la liste et le profil sont gardés.
+- **Après une mise à jour**, Nexus peut demander une clé TMDB à ceux qui avaient la toute première version, où chacun n'avait pas encore la sienne.
 
 ## Ce qu'on peut faire
 
@@ -69,10 +71,10 @@ Pour travailler sur l'interface dans un navigateur : `node app/server.js`, puis 
 
 | Système | Commande | Résultat |
 | --- | --- | --- |
-| Windows | `node outils/installateur/fabriquer.mjs` | `Pour mes amis/Installer Nexus.exe` |
-| Mac | `python outils/installateur/mac/fabriquer.py` | `Pour mes amis/Nexus pour Mac.zip` |
+| Windows | `node outils/installateur/fabriquer.mjs` | `Installer Nexus.exe` et `Mettre à jour Nexus.exe` |
+| Mac | `python outils/installateur/mac/fabriquer.py` | `Nexus pour Mac.zip` et `Mettre à jour Nexus (Mac).zip` |
 
-Pour les publier, copie-les ensuite dans `installateurs/`. Les deux se fabriquent depuis Windows. Celui pour Mac demande Python avec NumPy, et FFmpeg.
+Les fichiers arrivent dans `Pour mes amis/`. Pour les publier, copie-les ensuite dans `installateurs/`. Tous se fabriquent depuis Windows. Ceux pour Mac demandent Python avec NumPy, et FFmpeg.
 
 > Les installateurs ne contiennent aucune clé TMDB : chacun met la sienne au premier lancement. La fabrication s'arrête si la clé de `data/config.json` se trouve dans un fichier livré.
 
@@ -83,15 +85,15 @@ Pour les publier, copie-les ensuite dans `installateurs/`. Les deux se fabriquen
 | `app/server.js`, `app/lib/` | Le serveur local : catalogue, bibliothèque, lecture, trophées |
 | `app/public/` | L'interface |
 | `app/windows/` | La fenêtre Windows |
-| `outils/installateur/` | Les installateurs Windows et Mac |
+| `outils/installateur/` | Les installateurs et les mises à jour, pour Windows et Mac |
 | `outils/trophees/` | Le dessin des coupes |
 | `captures/` | Les images de cette page |
 | `installateurs/` | Les fichiers à télécharger, rangés avec Git LFS |
 
-Sur Mac, les fichiers MP4 et MOV sont lus dans Nexus ; les autres s'ouvrent avec un autre lecteur, comme VLC.
+Sur Mac, les fichiers MP4 et MOV sont lus directement. Les autres formats (MKV, AVI…) passent par FFmpeg, que Nexus télécharge au premier lancement.
 
 ## Crédits
 
-Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. Les disponibilités sont fournies par JustWatch et les liens directs par Wikidata. La fenêtre Windows utilise Microsoft Edge WebView2. Les noms et logos des plateformes et des films appartiennent à leurs propriétaires.
+Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. Les disponibilités sont fournies par JustWatch et les liens directs par Wikidata. La fenêtre Windows utilise Microsoft Edge WebView2. Les vidéos sont lues avec [FFmpeg](https://ffmpeg.org), sous licence GPL ; la version Mac vient de [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static). Les noms et logos des plateformes et des films appartiennent à leurs propriétaires.
 
 > **Ce dépôt doit rester privé :** son historique contient une clé TMDB.

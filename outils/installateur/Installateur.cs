@@ -1,5 +1,6 @@
 // Installateur de Nexus Films. Avec des fichiers à la fin du .exe : il installe. Sans : il désinstalle.
 // Tout va dans le dossier de l'utilisateur : pas besoin d'être administrateur.
+// Compilé avec MISE_A_JOUR : « Mettre à jour Nexus.exe », qui remplace seulement l'application d'un Nexus déjà installé.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,15 +15,24 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+#if MISE_A_JOUR
+[assembly: AssemblyTitle("Mise à jour de Nexus Films")]
+#else
 [assembly: AssemblyTitle("Installateur de Nexus Films")]
+#endif
 [assembly: AssemblyProduct("Nexus Films")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Setup
 {
-    public const string Version = "1.0", Exe = "Nexus Films.exe", Remover = "Désinstaller Nexus.exe";
+    public const string Version = "1.1", Exe = "Nexus Films.exe", Remover = "Désinstaller Nexus.exe";
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusFilms";
     public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Nexus Films");
+#if MISE_A_JOUR
+    public static readonly bool Update = true;
+#else
+    public static readonly bool Update = false;
+#endif
     public static bool Links = true; // raccourcis et liste des applications de Windows
     static readonly string Me = Assembly.GetExecutingAssembly().Location;
 
@@ -30,6 +40,11 @@ static class Setup
     static int Main(string[] args)
     {
         bool silent = false, wipe = false;
+        if (Update)
+        {
+            var known = Registry.GetValue(@"HKEY_CURRENT_USER\" + Key, "InstallLocation", null) as string;
+            if (!string.IsNullOrEmpty(known)) Folder = known;
+        }
         foreach (var a in args)
         {
             if (a == "/silencieux") silent = true;
@@ -37,7 +52,7 @@ static class Setup
             if (a == "/effacer-donnees") wipe = true;
             if (a.StartsWith("/dossier=", StringComparison.Ordinal)) Folder = Path.GetFullPath(a.Substring(9).Trim('"'));
         }
-        bool install = HasFiles();
+        bool install = Update || HasFiles();
         if (!install && !args.Contains("/deplace"))
         {
             // Un programme ne peut pas effacer son propre fichier : on continue depuis une copie temporaire.
@@ -70,8 +85,36 @@ static class Setup
     }
     static bool HasFiles() { long t, f; using (Open(out t, out f)) return t > 0; }
 
+    /// Nexus est-il installé ici, avec ses programmes (Node.js et FFmpeg) ? La mise à jour ne les contient pas.
+    public static bool Installed() { return File.Exists(Path.Combine(Folder, Exe)) && File.Exists(Path.Combine(Folder, "app", "server.js")) && File.Exists(Path.Combine(Folder, "app", "bin", "node.exe")); }
+
+    /// Remplace l'application et garde « data » et « app\bin ». Au moindre problème, l'ancienne version est remise en place.
+    static void Swap(string fresh)
+    {
+        string app = Path.Combine(Folder, "app"), old = Path.Combine(Folder, "ancien"), exe = Path.Combine(Folder, Exe), oldExe = Path.Combine(old, Exe);
+        if (Directory.Exists(old)) Directory.Delete(old, true);
+        Directory.Move(app, old);
+        try
+        {
+            File.Move(exe, oldExe);
+            Directory.Move(Path.Combine(old, "bin"), Path.Combine(fresh, "app", "bin"));
+            File.Move(Path.Combine(fresh, Exe), exe);
+            Directory.Move(Path.Combine(fresh, "app"), app);
+        }
+        catch (Exception)
+        {
+            foreach (var bin in new[] { Path.Combine(fresh, "app", "bin"), Path.Combine(app, "bin") }) if (Directory.Exists(bin) && !Directory.Exists(Path.Combine(old, "bin"))) Directory.Move(bin, Path.Combine(old, "bin"));
+            if (File.Exists(oldExe)) { File.Delete(exe); File.Move(oldExe, exe); }
+            if (Directory.Exists(app)) Directory.Delete(app, true);
+            Directory.Move(old, app);
+            throw;
+        }
+        try { Directory.Delete(old, true); Directory.Delete(fresh, true); } catch (Exception) { /* restes sans importance, effacés la prochaine fois */ }
+    }
+
     public static void Install(bool desktop, Action<double> progress)
     {
+        if (Update && !Installed()) throw new Exception("Nexus n'est pas installé sur cet ordinateur. Utilise plutôt « Installer Nexus ».");
         string fresh = Path.Combine(Folder, "nouveau");
         CloseNexus();
         Directory.CreateDirectory(Folder);
@@ -115,6 +158,13 @@ static class Setup
             }
             finally { if (o != null) o.Dispose(); }
             if (file != n) throw new Exception("Le fichier d'installation est incomplet. Télécharge-le à nouveau.");
+        }
+        if (Update)
+        {
+            Swap(fresh);
+            if (Links) using (var k = Registry.CurrentUser.OpenSubKey(Key, true)) if (k != null) k.SetValue("DisplayVersion", Version);
+            progress(1);
+            return;
         }
         // Tout est prêt : on remplace l'ancienne version d'un coup. Le dossier « data » n'est jamais touché.
         foreach (var d in new[] { "app", "Licences" }) if (Directory.Exists(Path.Combine(Folder, d))) Directory.Delete(Path.Combine(Folder, d), true);
@@ -278,7 +328,7 @@ class Window : Form
     public Window(bool install)
     {
         this.install = install;
-        Text = install ? "Installer Nexus" : "Désinstaller Nexus";
+        Text = Setup.Update ? "Mettre à jour Nexus" : install ? "Installer Nexus" : "Désinstaller Nexus";
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 10.5f); BackColor = Look.Back; ForeColor = Look.Text;
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
@@ -303,6 +353,19 @@ class Window : Form
                 : "Tous tes films au même endroit : Nexus te dit sur quelle appli les trouver, et les ouvre pour toi.\n\nIl faut environ 700 Mo de place sur le disque.";
             option.Text = "Mettre un raccourci sur le Bureau"; option.Checked = true;
             go.Text = update ? "Mettre à jour" : "Installer";
+            if (Setup.Update)
+            {
+                option.Visible = false;
+                title.Text = "Mettre Nexus à jour";
+                text.Text = "Seule l'application change. Tes films vus, ta liste, tes favoris, ton profil et ta clé TMDB restent en place.\n\nSi Nexus est ouvert, il va se fermer.";
+                go.Text = "Mettre à jour";
+                if (!Setup.Installed())
+                {
+                    title.Text = "Nexus n'est pas installé";
+                    text.Text = "Ce programme met à jour un Nexus déjà installé, et n'en a pas trouvé sur cet ordinateur.\n\nPour l'installer, utilise « Installer Nexus ».";
+                    go.Visible = false;
+                }
+            }
         }
         else
         {
@@ -327,7 +390,7 @@ class Window : Form
     async void Run(object sender, EventArgs e)
     {
         busy = true; go.Visible = quit.Visible = option.Visible = false; bar.Visible = install; bar.Value = 0;
-        title.Text = install ? "Installation…" : "Désinstallation…"; text.Text = install ? "Ça prend moins d'une minute." : "";
+        title.Text = Setup.Update ? "Mise à jour…" : install ? "Installation…" : "Désinstallation…"; text.Text = install ? "Ça prend moins d'une minute." : "";
         bool ticked = option.Checked; string error = null; int shown = -1;
         try
         {
@@ -339,13 +402,13 @@ class Window : Form
         }
         catch (Exception x) { error = x.Message; }
         busy = false; bar.Visible = false; quit.Visible = true; quit.Text = "Fermer";
-        if (error != null) { title.Text = "Ça n'a pas marché"; text.Text = error; go.Text = "Réessayer"; go.Visible = true; option.Visible = true; return; }
+        if (error != null) { title.Text = "Ça n'a pas marché"; text.Text = error; go.Text = "Réessayer"; go.Visible = true; option.Visible = !Setup.Update; return; }
         go.Click -= Run;
         if (!install) { title.Text = "Nexus est désinstallé"; text.Text = ticked ? "" : "Tes données sont gardées dans :\n" + Path.Combine(Setup.Folder, "data"); return; }
-        title.Text = "Nexus est installé"; go.Visible = true;
+        title.Text = Setup.Update ? "Nexus est à jour" : "Nexus est installé"; go.Visible = true;
         if (Setup.HasWebView())
         {
-            text.Text = "Tu le retrouves dans le menu Démarrer" + (ticked ? " et sur ton Bureau." : ".");
+            text.Text = Setup.Update ? "Tes films vus, ta liste et ton profil sont toujours là." : "Tu le retrouves dans le menu Démarrer" + (ticked ? " et sur ton Bureau." : ".");
             go.Text = "Ouvrir Nexus";
             go.Click += delegate { Process.Start(new ProcessStartInfo(Path.Combine(Setup.Folder, Setup.Exe)) { UseShellExecute = true, WorkingDirectory = Setup.Folder }); Close(); };
         }

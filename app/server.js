@@ -42,7 +42,7 @@ const media = new Media(path.join(DATA, 'cache'));
 /* ---------- petites aides ---------- */
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon' };
-const CSP = "default-src 'self'; img-src 'self' data: https://image.tmdb.org; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; media-src 'self' blob:; img-src 'self' data: https://image.tmdb.org; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 function json(res, data, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -252,6 +252,7 @@ const api = {
     return { ok: true };
   },
   'POST match': async (_, req) => { const b = await body(req); await library.setMatch(String(b.fid), b.filmId ? num(b.filmId) : null); return { ok: true }; },
+  'POST flux-stop': async (_, req) => { media.close(String((await body(req)).sid || '')); return { ok: true }; },
   'POST open-file': async (_, req) => {
     const f = localFile(String((await body(req)).fid));
     spawn(MAC ? 'open' : 'explorer.exe', [f.path], { detached: true, stdio: 'ignore' }).unref();
@@ -468,7 +469,7 @@ const apiId = {
   },
   'GET subs': async ([fid, id]) => { const f = localFile(fid); return { cues: await media.subtitles(fid, await media.probe(fid, f.path), f.path, id) }; },
 };
-const caps = (url) => Object.fromEntries(['hevc', 'av1', 'vp9'].map((k) => [k, url.searchParams.get(k) === '1']));
+const caps = (url) => Object.fromEntries(['hevc', 'av1', 'vp9', 'apple'].map((k) => [k, url.searchParams.get(k) === '1']));
 
 /* ---------- HTTP ---------- */
 async function handle(req, res) {
@@ -508,11 +509,18 @@ async function handle(req, res) {
     return void res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
   }
   if (parts[0] === 'video') return media.serveFile(req, res, localFile(parts[1]).path);
-  if (parts[0] === 'flux') {
+  if (parts[0] === 'flux' || parts[0] === 'morceau') {
     const f = localFile(parts[1]);
     const info = await media.probe(parts[1], f.path);
     const audio = Math.min(Math.max(0, Number(url.searchParams.get('audio')) || 0), Math.max(0, info.audio.length - 1));
-    return media.convert(res, info, f.path, { t: Math.max(0, Number(url.searchParams.get('t')) || 0), audio, mode: url.searchParams.get('mode') === 'copy' ? 'copy' : 'convert' });
+    const options = { t: Math.max(0, Number(url.searchParams.get('t')) || 0), audio, mode: url.searchParams.get('mode') === 'copy' ? 'copy' : 'convert' };
+    if (parts[0] === 'flux') return media.convert(res, info, f.path, options);
+    const sid = url.searchParams.get('sid') || '';
+    if (!/^[\w-]{8,64}$/.test(sid)) throw new HttpError(400, 'Demande incomplète.');
+    const piece = await media.piece(sid, Number(url.searchParams.get('n')) || 0, info, f.path, options).catch((e) => { throw new HttpError(422, e.message); });
+    if (!piece) throw new HttpError(410, 'La lecture a été interrompue.');
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': piece.data.length, 'Cache-Control': 'no-store', 'X-Fin': piece.last ? '1' : '0' });
+    return res.end(piece.data);
   }
   if (parts[0] === 'vignette') {
     const out = await media.thumb(parts[1], localFile(parts[1]).path).catch(() => null);

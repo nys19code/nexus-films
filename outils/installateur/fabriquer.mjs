@@ -1,4 +1,4 @@
-// Fabrique « Installer Nexus.exe », à donner à d'autres personnes.
+// Fabrique « Installer Nexus.exe », et « Mettre à jour Nexus.exe » pour ceux qui ont déjà Nexus.
 // node outils/installateur/fabriquer.mjs        (à lancer depuis n'importe où)
 // Seuls les fichiers de l'application sont pris : jamais le dossier « data », ni la clé TMDB. Chacun met la sienne au premier lancement.
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..', '..');
-const OUT = path.join(ROOT, 'Pour mes amis'), WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-paquet-')), STAGE = path.join(WORK, 'a-livrer');
+const OUT = path.join(ROOT, 'Pour mes amis'), WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-paquet-')), STAGE = path.join(WORK, 'a-livrer'), UPDATE = path.join(WORK, 'mise-a-jour');
 const CSC = path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
 const csc = (out, ...args) => execFileSync(CSC, ['/nologo', '/platform:x64', '/optimize+', '/codepage:65001', '/out:' + out, ...args], { cwd: HERE, stdio: 'inherit' });
 const copy = (from, to) => { fs.mkdirSync(path.dirname(path.join(STAGE, to)), { recursive: true }); fs.cpSync(from, path.join(STAGE, to), { recursive: true }); };
@@ -41,7 +41,11 @@ Disponibilités fournies par JustWatch, liens directs par Wikidata.
   const win = path.join(ROOT, 'app/windows');
   csc(path.join(STAGE, 'Nexus Films.exe'), '/target:winexe', '/win32icon:' + path.join(win, 'icone.ico'), ...refs, ...['Core', 'WinForms'].map((n) => '/r:' + path.join(win, `Microsoft.Web.WebView2.${n}.dll`)), path.join(win, 'NexusFilms.cs'));
   csc(path.join(WORK, 'Paquet.exe'), '/target:exe', 'Paquet.cs', 'Commun.cs');
-  csc(path.join(WORK, 'vide.exe'), '/target:winexe', '/win32icon:' + path.join(ROOT, 'app/windows/icone.ico'), '/win32manifest:Installateur.manifest', '/resource:' + path.join(ROOT, 'app/public/assets/icone.png') + ',logo.png', ...refs, 'Installateur.cs', 'Commun.cs');
+  const setup = (out, ...more) => csc(path.join(WORK, out), ...more, '/target:winexe', '/win32icon:' + path.join(ROOT, 'app/windows/icone.ico'), '/win32manifest:Installateur.manifest', '/resource:' + path.join(ROOT, 'app/public/assets/icone.png') + ',logo.png', ...refs, 'Installateur.cs', 'Commun.cs');
+  setup('vide.exe'); setup('vide-maj.exe', '/define:MISE_A_JOUR');
   fs.mkdirSync(OUT, { recursive: true });
   execFileSync(path.join(WORK, 'Paquet.exe'), [STAGE, path.join(WORK, 'vide.exe'), path.join(OUT, 'Installer Nexus.exe')], { stdio: 'inherit' });
+  // La mise à jour ne reprend ni Node.js ni FFmpeg, déjà installés : elle reste légère.
+  fs.cpSync(STAGE, UPDATE, { recursive: true, filter: (f) => !['app/bin', 'Licences'].includes(path.relative(STAGE, f).replaceAll('\\', '/')) });
+  execFileSync(path.join(WORK, 'Paquet.exe'), [UPDATE, path.join(WORK, 'vide-maj.exe'), path.join(OUT, 'Mettre à jour Nexus.exe')], { stdio: 'inherit' });
 } finally { fs.rmSync(WORK, { recursive: true, force: true }); }

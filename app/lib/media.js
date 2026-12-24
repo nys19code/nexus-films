@@ -20,11 +20,14 @@ export class Media {
     this.probes = new Map();
     this.jobs = new Map();
     this.active = new Set();
+    this.streams = new Map(); // lectures par morceaux en cours
+    setInterval(() => { for (const [sid, s] of this.streams) if (Date.now() - s.used > 600_000) this.close(sid); }, 60_000).unref();
     this.ready = this.#detect();
   }
 
   async #detect() {
-    this.ffmpeg = await run('ffmpeg', ['-version']).then(() => true, () => false);
+    this.ffmpeg = await run('ffmpeg', ['-version']).then(() => run('ffprobe', ['-version'])).then(() => true, () => false);
+    this.zscale = this.ffmpeg && await run('ffmpeg', ['-hide_banner', '-filters']).then((out) => /\bzscale\b/.test(out), () => false);
     this.nvenc = this.ffmpeg && await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=640x360', '-frames:v', '2', '-c:v', 'h264_nvenc', '-f', 'null', '-']).then(() => true, () => false);
   }
 
@@ -51,7 +54,7 @@ export class Media {
       const info = {
         duration: Number(j.format.duration) || 0,
         start: Number(j.format.start_time) || 0,
-        video: { index: v.index, codec: v.codec_name, pix: v.pix_fmt || '', w: v.width, h: v.height, hdr: ['smpte2084', 'arib-std-b67'].includes(v.color_transfer), interlaced: !['progressive', 'unknown', undefined].includes(v.field_order) },
+        video: { index: v.index, codec: v.codec_name, tag: v.codec_tag_string || '', pix: v.pix_fmt || '', w: v.width, h: v.height, hdr: ['smpte2084', 'arib-std-b67'].includes(v.color_transfer), interlaced: !['progressive', 'unknown', undefined].includes(v.field_order) },
         audio, subs: [...await this.#sidecars(file), ...subs],
       };
       this.probes.set(fid, info);
@@ -78,7 +81,7 @@ export class Media {
     const copy = videoOk && !info.video.interlaced;
     const a = info.audio[audioIndex];
     const audioOk = !a || ['aac', 'mp3', 'opus', 'flac'].includes(a.codec) || (a.codec === 'vorbis' && ext === '.webm');
-    const direct = !!MIME[ext] && copy && audioOk && audioIndex === 0 && !(codec === 'hevc' && ext === '.webm');
+    const direct = !!MIME[ext] && copy && audioOk && audioIndex === 0 && !(codec === 'hevc' && (ext === '.webm' || (caps.apple && info.video.tag !== 'hvc1'))); // Apple refuse l'étiquette « hev1 »
     return { mode: direct ? 'direct' : copy ? 'copy' : 'convert' };
   }
 
@@ -112,7 +115,7 @@ export class Media {
     s.pipe(res);
   }
 
-  convert(res, info, file, { t, audio, mode }) {
+  #args(info, file, { t, audio, mode }) {
     const args = ['-v', 'error', '-nostdin'];
     if (t > 0) args.push('-ss', (t + (mode === 'copy' ? 0.002 : 0)).toFixed(3));
     args.push('-i', file, '-map', `0:${info.video.index}`);
@@ -125,7 +128,7 @@ export class Media {
       if (info.video.interlaced) f.push('yadif=deint=interlaced');
       if (info.video.w > 1920) f.push('scale=1920:-2');
       else f.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
-      if (info.video.hdr) f.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
+      if (info.video.hdr && this.zscale) f.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
       f.push('format=yuv420p');
       args.push('-vf', f.join(','), '-g', '48');
       if (this.nvenc) args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-maxrate', '20M', '-bufsize', '40M');
@@ -137,7 +140,54 @@ export class Media {
       else args.push('-c:a', 'aac', '-ac', '2', '-b:a', '224k');
     }
     args.push('-sn', '-dn', '-map_chapters', '-1', '-max_muxing_queue_size', '4096', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1');
-    const p = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    return args;
+  }
+
+  /** La suite de la vidéo, par morceaux d'environ 2 Mo : ffmpeg attend tant que le lecteur ne demande rien. Null si la lecture n'existe plus. */
+  async piece(sid, n, info, file, options) {
+    if (n === 0) {
+      this.close(sid);
+      const p = spawn('ffmpeg', this.#args(info, file, options), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const s = { p, err: '', ended: false, code: 0, used: Date.now() };
+      this.active.add(p); this.streams.set(sid, s);
+      s.closed = new Promise((ok) => { p.on('error', () => { s.code = -1; s.ended = true; ok(); }); p.on('close', (code) => { s.code ||= code ?? -1; this.active.delete(p); ok(); }); });
+      p.stderr.on('data', (d) => { if (s.err.length < 2000) s.err += d; });
+      p.stdout.on('end', () => { s.ended = true; });
+    }
+    const s = this.streams.get(sid);
+    if (!s) return null;
+    const parts = [], limit = Date.now() + 1500;
+    let size = 0;
+    for (;;) {
+      const d = s.p.stdout.read();
+      if (d) { parts.push(d); size += d.length; if (size >= 2 * 1048576) break; continue; }
+      if (s.ended || (size && Date.now() > limit)) break;
+      await new Promise((ok) => {
+        const go = () => { clearTimeout(timer); s.p.stdout.off('readable', go); s.p.stdout.off('end', go); s.p.stdout.off('close', go); ok(); };
+        const timer = setTimeout(go, 250);
+        s.p.stdout.on('readable', go); s.p.stdout.on('end', go); s.p.stdout.on('close', go);
+      });
+      if (!this.streams.has(sid)) return null;
+    }
+    s.used = Date.now();
+    if (s.ended) {
+      await s.closed;
+      this.streams.delete(sid);
+      if (s.code) console.error('ffmpeg :', s.err.trim().split('\n')[0]);
+      if (!size) throw new Error('Conversion impossible.');
+    }
+    return { data: Buffer.concat(parts), last: s.ended };
+  }
+  close(sid) {
+    const s = this.streams.get(sid);
+    if (!s) return;
+    this.streams.delete(sid);
+    s.p.kill('SIGKILL'); // sur Mac, un ffmpeg qui attend d'être lu ignore une demande d'arrêt plus douce
+    s.p.stdout.destroy();
+  }
+
+  convert(res, info, file, options) {
+    const p = spawn('ffmpeg', this.#args(info, file, options), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.active.add(p);
     let err = '';
     p.stderr.on('data', (d) => { if (err.length < 2000) err += d; });

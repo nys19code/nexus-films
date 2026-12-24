@@ -1,12 +1,13 @@
 // Lecteur des films du disque.
 import { h, icon, api, hms, toast, windowButtons } from './ui.js';
+import { APPLE, PIECES, feed } from './flux.js';
 
 const can = (t) => (window.MediaSource?.isTypeSupported(t) ? 1 : 0);
-const CAPS = `hevc=${can('video/mp4; codecs="hvc1.2.4.L153.B0"')}&av1=${can('video/mp4; codecs="av01.0.08M.10"')}&vp9=${can('video/mp4; codecs="vp09.00.51.08"')}`;
+const CAPS = `hevc=${can('video/mp4; codecs="hvc1.2.4.L153.B0"')}&av1=${can('video/mp4; codecs="av01.0.08M.10"')}&vp9=${can('video/mp4; codecs="vp09.00.51.08"')}${APPLE ? '&apple=1' : ''}`;
 const pref = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('lecteur.' + k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem('lecteur.' + k, JSON.stringify(v)) };
 
 export function openPlayer(page, fid, { leave }) {
-  let info = null, mode = 'direct', offset = 0, audio = 0, cues = [], subId = null, load = 0, retries = 0, saved = 0, dead = false, dragging = false, hideTimer, cueText = '', wanted = 0;
+  let info = null, mode = 'direct', offset = 0, audio = 0, cues = [], subId = null, load = 0, retries = 0, saved = 0, dead = false, dragging = false, hideTimer, cueText = '', wanted = 0, feeder = null;
   const video = h('video', { playsInline: true, volume: pref.get('volume', 1), muted: pref.get('muet', false) });
   const btn = (name, label, onclick, cls = '') => h('button.pbtn' + cls, { type: 'button', title: label, 'aria-label': label, onclick }, icon(name));
   const title = h('b'), sub = h('span');
@@ -32,6 +33,7 @@ export function openPlayer(page, fid, { leave }) {
     const my = ++load;
     wanted = t = Math.max(0, total() ? Math.min(t, total() - 2) : t);
     spin.hidden = false;
+    feeder?.stop(); feeder = null;
     if (mode === 'direct') {
       offset = 0;
       if (!video.src.endsWith('/video/' + fid)) { video.src = '/video/' + fid; }
@@ -41,7 +43,9 @@ export function openPlayer(page, fid, { leave }) {
       const s = await api(`start/${fid}?mode=${mode}&t=${t}`).catch(() => ({ t }));
       if (my !== load || dead) return;
       offset = s.t;
-      video.src = `/flux/${fid}?mode=${mode}&audio=${audio}&t=${s.t}`;
+      const ask = `${fid}?mode=${mode}&audio=${audio}&t=${s.t}`;
+      if (PIECES) feeder = feed(video, '/morceau/' + ask, { duration: total() - offset, broken, lost: () => start(time()) });
+      else video.src = '/flux/' + ask;
     }
     video.play().catch((e) => { if (e.name === 'NotAllowedError') { spin.hidden = true; paintPlay(); } });
   }
@@ -121,14 +125,15 @@ export function openPlayer(page, fid, { leave }) {
   video.addEventListener('seeked', () => { if (video.paused) spin.hidden = true; paint(); });
   video.addEventListener('timeupdate', () => { if (video.currentTime > 30) retries = 0; });
   video.addEventListener('volumechange', () => { vol.value = video.muted ? 0 : video.volume; vol.style.setProperty('--p', vol.value * 100 + '%'); muteBtn.replaceChildren(icon(video.muted || !video.volume ? 'mute' : 'sound')); pref.set('volume', video.volume || 1); pref.set('muet', video.muted); });
-  video.addEventListener('error', () => {
+  function broken() {
     if (dead || !video.getAttribute('src')) return;
-    if (!info?.video) return fail('Nexus ne sait pas lire ce format. Ouvre-le avec un autre lecteur, par exemple VLC.'); // pas de ffmpeg pour convertir
+    if (!info?.video) return fail(APPLE ? 'Il manque FFmpeg, l\'outil qui lit ce format. Quitte Nexus, rouvre-le et accepte le téléchargement.' : 'Nexus ne sait pas lire ce format. Ouvre-le avec un autre lecteur, par exemple VLC.'); // pas de ffmpeg pour convertir
     const t = Math.max(wanted, time() || 0);
     if (mode === 'convert' && retries++ > 1) return fail('Je n\'arrive pas à lire ce fichier. Il est peut-être abîmé.');
     mode = 'convert'; // dernier recours : ffmpeg refait toute la vidéo
     start(t);
-  });
+  }
+  video.addEventListener('error', broken);
   video.addEventListener('ended', () => {
     const t = time();
     if (mode !== 'direct' && total() && t < total() - 8 && retries++ < 3) return start(t); // flux coupé trop tôt
@@ -179,6 +184,7 @@ export function openPlayer(page, fid, { leave }) {
   return () => { // appelé quand on quitte la page
     save(true);
     dead = true; load++;
+    feeder?.stop();
     clearTimeout(hideTimer); clearTimeout(jumpTimer);
     removeEventListener('keydown', keys); removeEventListener('pagehide', bye);
     video.pause(); video.removeAttribute('src'); video.load();
