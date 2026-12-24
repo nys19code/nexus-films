@@ -2,3 +2,5 @@
 *.cmd text eol=crlf
 *.npz binary
 *.dll binary
+installateurs/*.exe filter=lfs diff=lfs merge=lfs -text
+installateurs/*.zip filter=lfs diff=lfs merge=lfs -text

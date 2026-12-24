@@ -8,6 +8,18 @@ Nexus Films est une application pour Windows et Mac. Elle rassemble le catalogue
 
 <p align="center"><img src="captures/accueil.webp" width="900" alt="L'accueil de Nexus : le film à la une, les plateformes et Ma liste"></p>
 
+## Télécharger
+
+| Ordinateur | Fichier |
+| --- | --- |
+| Windows | [**Installer Nexus.exe**](installateurs/Installer%20Nexus.exe?raw=true) (153 Mo) |
+| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac.zip**](installateurs/Nexus%20pour%20Mac.zip?raw=true) (2,5 Mo) |
+
+- **Windows** : ouvre le fichier. Si « Windows a protégé votre ordinateur » s'affiche, clique sur « Informations complémentaires », puis « Exécuter quand même » : Nexus n'est pas enregistré chez Microsoft.
+- **Mac** : ouvre le fichier et suis `Lisez-moi.txt`. Le Mac bloque Nexus à la première ouverture, il faut l'autoriser une fois.
+- **Premier lancement** : choisis ton pseudo, tes applis et ton pays, puis colle ta clé TMDB. Elle est gratuite, et Nexus explique où la trouver.
+- **Déjà une ancienne version ?** Installe celle-ci par-dessus : les films vus, la liste et le profil sont gardés.
+
 ## Ce qu'on peut faire
 
 - **Chercher un film** et voir sur quelles applis il est disponible, dans son pays.
@@ -56,7 +68,7 @@ Pour travailler sur l'interface dans un navigateur : `node app/server.js`, puis 
 | Windows | `node outils/installateur/fabriquer.mjs` | `Pour mes amis/Installer Nexus.exe` |
 | Mac | `python outils/installateur/mac/fabriquer.py` | `Pour mes amis/Nexus pour Mac.zip` |
 
-Les deux se fabriquent depuis Windows. Celui pour Mac demande Python avec NumPy, et FFmpeg.
+Pour les publier, copie-les ensuite dans `installateurs/`. Les deux se fabriquent depuis Windows. Celui pour Mac demande Python avec NumPy, et FFmpeg.
 
 > Les installateurs ne contiennent aucune clé TMDB : chacun met la sienne au premier lancement. La fabrication s'arrête si la clé de `data/config.json` se trouve dans un fichier livré.
 
@@ -70,6 +82,7 @@ Les deux se fabriquent depuis Windows. Celui pour Mac demande Python avec NumPy,
 | `outils/installateur/` | Les installateurs Windows et Mac |
 | `outils/trophees/` | Le dessin des coupes |
 | `captures/` | Les images de cette page |
+| `installateurs/` | Les fichiers à télécharger, rangés avec Git LFS |
 
 Sur Mac, les fichiers MP4 et MOV sont lus dans Nexus ; les autres s'ouvrent avec un autre lecteur, comme VLC.
 
