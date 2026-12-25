@@ -52,11 +52,21 @@ const site = http.createServer((q, r) => { say('demandé :', q.url); if (q.url =
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 const NEXUS_MAJ = `http://127.0.0.1:${site.address().port}`;
 
-const open = () => (MAC ? execFileSync('/usr/bin/open', ['--env', 'NEXUS_MAJ=' + NEXUS_MAJ, home]) : spawn(path.join(home, 'Nexus Films.exe'), { env: { ...process.env, NEXUS_MAJ }, detached: true, stdio: 'ignore' }).unref());
+const open = () => (MAC ? execFileSync('/usr/bin/open', ['--env', 'NEXUS_MAJ=' + NEXUS_MAJ, home]) : spawn(path.join(home, 'Nexus Films.exe'), { env: { ...process.env, NEXUS_MAJ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9444' }, detached: true, stdio: 'ignore' }).unref());
 const windows = () => (MAC ? execFileSync('/bin/ps', ['-axo', 'pid=,command=']).toString().split('\n').filter((l) => /osascript.*fenetre\.js/.test(l)) : execFileSync('tasklist', ['/FI', 'IMAGENAME eq Nexus Films.exe', '/FO', 'CSV', '/NH']).toString().split('\n').filter((l) => l.startsWith('"Nexus Films'))).map((l) => /\d+/.exec(l)[0]);
 const PORT = 4810, api = async (name, post) => { const r = await fetch(`http://127.0.0.1:${PORT}/api/${name}`, post && { method: 'POST', headers: { 'X-Nexus': '1' }, body: '{}' }), j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), { said: true }); return j; };
 
+/** Windows : la vraie page, dans la vraie fenêtre. */
+async function inPage(expression) {
+  const page = (await (await fetch('http://127.0.0.1:9444/json')).json()).find((x) => x.type === 'page' && x.url.includes('localhost')), ws = new WebSocket(page.webSocketDebuggerUrl);
+  try { return await new Promise((ok, no) => { ws.onerror = no; ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })); ws.onmessage = (m) => ok(JSON.parse(m.data).result.result.value); setTimeout(no, 3000, new Error('page muette')); }); } finally { ws.close(); }
+}
+
 try {
+  if (!MAC) { // fermé pendant qu'il démarre : il doit s'arrêter sans rien dire
+    open(); const [early] = await until('une fenêtre', () => windows().length && windows()); await wait(150);
+    execFileSync('taskkill', ['/PID', early]); await until('la fermeture au démarrage', () => !windows().length, 15); say('fermé pendant le démarrage : il s\'arrête');
+  }
   open();
   const before = await until('le premier lancement', () => api('state')); say('ouvert, vus :', Object.keys(before.seen).length, 'fenêtre', windows().join());
   // Un fichier qui n'est pas celui annoncé est refusé.
@@ -67,7 +77,11 @@ try {
   if ((await api('maj')).nouvelle?.version !== NEW) throw new Error('La nouvelle version n\'est pas proposée');
   await wait(1500); // la page a fini de s'enregistrer
   const kept = Object.fromEntries(['state.json', 'profil.jpg'].map((f) => [f, fs.readFileSync(path.join(data, f))])), old = windows();
-  await api('maj', true); say('téléchargée et vérifiée'); await api('maj-relancer', true); say('échange demandé');
+  if (MAC) { await api('maj', true); say('téléchargée et vérifiée'); await api('maj-relancer', true); say('échange demandé'); }
+  else {
+    say('la page propose :', (await until('la proposition dans la page', () => inPage(`document.querySelector('.maj-dlg[open]')?.innerText`))).replace(/\n+/g, ' | '));
+    await inPage(`document.querySelector('.maj-dlg .play').click()`); say('cliqué sur « Mettre à jour »');
+  }
   await until('l\'échange', () => installed() === NEW, 60); say('remplacé :', installed());
   await until('la réouverture', async () => { const w = windows(); return w.length === 1 && !old.includes(w[0]) && await api('config'); }, 60);
   const after = await api('maj'); if (after.installee !== NEW) throw new Error('Version ouverte : ' + after.installee);

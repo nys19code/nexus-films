@@ -65,7 +65,7 @@ class MainWindow : Form
     readonly string boundsFile = Path.Combine(Program.Data, "fenetre.txt");
     Process engine;
     string origin;
-    bool wasMaximized, fullScreen, placing;
+    bool wasMaximized, fullScreen, placing, closed;
     Curtain curtain; // le début de l'animation, par-dessus la page qui se prépare
     readonly string intro = IntroMode(); // l'animation du lancement : son, muet ou non
     Rectangle normalBounds;
@@ -88,7 +88,7 @@ class MainWindow : Form
         {
             if (curtain != null) curtain.Play();
             string error = null;
-            try { await Start(); } catch (Exception e) { if (IsDisposed || Disposing) return; error = e.Message; Log(e.ToString()); } // fermée pendant le démarrage : rien à signaler
+            try { await Start(); } catch (Exception e) { if (closed || IsDisposed || Disposing) return; error = e.Message; Log(e.ToString()); } // fermée pendant le démarrage : rien à signaler
             if (error != null) { MessageBox.Show(this, error, "Nexus Films", MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); }
         };
     }
@@ -405,6 +405,7 @@ class MainWindow : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        closed = true;
         view.Dispose();
         try { if (engine != null && !engine.HasExited) { engine.StandardInput.Close(); if (!engine.WaitForExit(3000)) engine.Kill(); } } catch (Exception) { }
         base.OnFormClosed(e);
