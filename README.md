@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 - **Noter un film** : de 0,5 à 5 étoiles, sur sa fiche ou depuis le profil.
 - **Likés et favoris** : un cœur pour les films aimés, une étoile pour cinq favoris au plus, tous deux sur le profil.
 - **Carte de visite** : « Partager », sur le profil, crée une image à copier ou à enregistrer.
-- **Profil** : films vus, liste, photo, bannière, tag.
+- **Profil** : films vus avec leur recherche, liste, photo, bannière, tag.
 - **Letterboxd** : Nexus reprend les films vus, les étoiles et la watchlist, et prépare des fichiers pour faire le chemin inverse.
 - **Trophées** : 61 coupes à gagner par nombre de films, notes données, catégorie, saga ou plateforme, dont 3 à exposer.
 - **Animation au lancement** : le clap se referme et laisse place à l'accueil. Le son ou l'animation se coupent dans les réglages.

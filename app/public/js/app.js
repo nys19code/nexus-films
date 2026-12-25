@@ -695,6 +695,10 @@ const TAGS = { blanc: ['#F5F5F7', '#101116', 'Blanc'], rouge: ['#E5333A', '#fff'
 const tagPill = (text, color) => { const [bg, fg] = TAGS[color] || TAGS.blanc; return h('span.tag', { vars: { '--tag': bg, '--tag-fg': fg } }, text); };
 function paintMe() { fill($('#me'), face()); $('#me').setAttribute('aria-label', S.profile.name ? `Profil de ${S.profile.name}` : 'Mon profil'); }
 
+/** Un de mes films porte-t-il ce titre ? Sans se soucier des accents, des majuscules, des tirets ni de l'ordre des mots ; une année entière marche aussi. */
+const simple = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const named = (f, text) => { const t = simple(f.title), q = simple(text); return t.replace(/ /g, '').includes(q.replace(/ /g, '')) || q.split(' ').every((w) => (' ' + t).includes(' ' + w) || w === String(f.year)); };
+
 /** Tris du profil. Chaque tri part dans son sens habituel : A → Z, ou le plus récent d'abord. */
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, ignorePunctuation: true, sensitivity: 'base' });
 const released = (f) => f.date || f.year || '';
@@ -732,17 +736,39 @@ async function profile(my, params) {
       h('div.actions', h('button.btn', { type: 'button', onclick: editProfile }, icon('edit'), 'Modifier'), h('button.btn', { type: 'button', onclick: () => shareCard(films.length) }, icon('share'), 'Partager'), films.length > 0 && lb))),
     favShelf(films), cups.shelf,
     h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('likes', 'Likés', S.likes.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
-    view === 'vus' ? (films.length ? h('div.all-seen', grid(ordered(films).map((f) => card(f, { star: true, note, sub: sort.by === 'date' ? `Vu le ${day(f.at)}` : '' }))))
+    view === 'vus' ? (films.length ? seenFilms(ordered(films), (f) => card(f, { star: true, note, sub: sort.by === 'date' ? `Vu le ${day(f.at)}` : '' }), params.get('q') || '')
       : empty('Aucun film vu pour l\'instant', 'Survole une affiche et clique sur l\'œil pour dire que tu l\'as vu, ou reprends d\'un coup tous tes films notés sur Letterboxd.', lb))
     : view === 'likes' ? (S.likes.length ? h('div.all-liked', grid(ordered(S.likes).map((f) => card(f, { star: true, note })))) : empty('Aucun film liké pour l\'instant', 'Survole l\'affiche d\'un film que tu as aimé et clique sur le cœur.'))
     : view === 'liste' ? (S.list.length ? grid(ordered(S.list).map((f) => card(f, { text: true }))) : empty('Ta liste est vide', 'Survole une affiche et clique sur « + » pour garder un film de côté.', h('a.btn', { href: '#/parcourir' }, 'Parcourir les films')))
     : resume.length ? grid(resume) : empty('Rien à reprendre', 'Les films que tu lances depuis Nexus Films apparaîtront ici.'));
 }
 
+/** Les films vus et leur recherche. Le texte cherché reste dans l'adresse : on le retrouve en revenant d'une fiche ou en changeant le tri. */
+function seenFilms(films, draw, asked) {
+  const cards = films.map((f) => [f, draw(f)]), box = h('div.all-seen', grid(cards.map(([, c]) => c)));
+  const input = h('input', { type: 'search', value: asked, placeholder: 'Chercher dans mes films vus', 'aria-label': 'Chercher dans mes films vus', autocomplete: 'off', maxLength: 120, oninput: () => {
+    const q = input.value.trim();
+    history.replaceState(history.state, '', '#/profil' + (q ? '?q=' + encodeURIComponent(q) : '')); current = location.hash;
+    look();
+  } });
+  input.spellcheck = false;
+  const count = h('p.dim', { role: 'status' }), none = h('div.nothing', { hidden: true });
+  const look = () => {
+    const q = input.value.trim(); let n = 0;
+    for (const [f, c] of cards) { const on = !q || named(f, q); c.hidden = !on; n += on; }
+    box.classList.toggle('filtered', !!q);
+    count.textContent = q ? `${plural(n, 'film')} sur ${films.length}` : '';
+    none.hidden = n > 0;
+    if (!n) fill(none, h('p', `Aucun de tes films vus ne correspond à « ${q} ».`), h('a.btn', { href: '#/recherche?q=' + encodeURIComponent(q) }, icon('search'), 'Chercher dans tout Nexus'));
+  };
+  look();
+  return [films.length > 1 && h('div.seek', h('label.search', icon('search'), input), count), none, box];
+}
+
 /** Les cinq films favoris, en haut du profil. */
 function favShelf(films) {
   const choose = () => {
-    const left = h('p.dim', { role: 'status' }), box = h('div.pick-films'), plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const left = h('p.dim', { role: 'status' }), box = h('div.pick-films');
     const all = [...new Map([...S.favorites, ...[...S.likes].sort(byTitle), ...[...films].sort(byTitle)].map((f) => [f.id, f])).values()];
     const find = h('input.field', { type: 'search', placeholder: 'Chercher dans tes films', 'aria-label': 'Chercher dans tes films', autocomplete: 'off', oninput: () => list() });
     const look = () => {
@@ -752,7 +778,7 @@ function favShelf(films) {
       for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(marked('favorites', Number(b.dataset.id))));
     };
     const list = () => {
-      const hits = all.filter((f) => plain(f.title).includes(plain(find.value.trim())));
+      const hits = all.filter((f) => named(f, find.value));
       fill(box, hits.length ? hits.map((f) => h('button', { type: 'button', 'data-id': f.id, 'aria-label': f.title, onclick: async () => { await mark('favorites', f, !marked('favorites', f.id)); look(); } },
         f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy' }) : h('b', f.title), h('span.mark', icon('star')))) : h('p.dim', all.length ? 'Aucun de tes films ne porte ce titre.' : 'Marque d\'abord des films comme vus ou likés.'));
       look();
@@ -860,9 +886,8 @@ function editProfile() {
   const stills = h('div.stills'), find = h('input.field', { type: 'search', placeholder: 'Chercher dans tes films', 'aria-label': 'Chercher dans tes films', autocomplete: 'off', oninput: () => list() });
   const gallery = h('div.gallery', { hidden: true }, find, stills);
   let films = null;
-  const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const list = () => {
-    const q = plain(find.value.trim()), hits = (films || []).filter((f) => plain(f.title).includes(q));
+    const hits = (films || []).filter((f) => named(f, find.value));
     fill(stills, hits.length ? hits.map((f) => h('button', { type: 'button', 'data-still': f.backdrop, 'aria-label': f.title, 'aria-pressed': String(p().banner === f.backdrop), onclick: () => attempt(() => api('profile', { banner: f.backdrop })) }, h('img', { src: img(f.backdrop, 'thumb'), alt: '', loading: 'lazy' }), h('span', f.title))) : h('p.dim', films?.length ? 'Aucun de tes films ne porte ce titre.' : 'Marque d\'abord des films comme vus, ou ajoute-les à ta liste.'));
   };
   const open = button('Image d\'un film', async () => {

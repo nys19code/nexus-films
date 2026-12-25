@@ -27,6 +27,7 @@ const PATHS = {
   disk: '<rect x="3.5" y="6" width="17" height="12" rx="2.5"/><path d="M7 14.5h5"/><circle cx="16.5" cy="14.5" r=".9" fill="currentColor"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   swap: '<path d="M8 4.5v15M4.5 16L8 19.5 11.5 16M16 19.5v-15M12.5 8L16 4.5 19.5 8"/>',
   edit: '<path d="M4.5 19.5l1-4.2L16 4.8a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5z"/>', down: '<path d="M12 4v11.5M7 11l5 5 5-5M5 20h14"/>',
   user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 19.5c1-3.7 3.9-5.5 7.2-5.5s6.2 1.8 7.2 5.5"/>',

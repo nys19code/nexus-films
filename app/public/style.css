@@ -270,6 +270,13 @@ main > .hero { margin-top: 0; }
 .avatar:is(:hover, :focus-visible) .cam { opacity: 1; }
 .chip .n { opacity: .6; font-variant-numeric: tabular-nums; }
 .all-seen .seen { display: none; }
+/* La recherche dans mes films vus. Pendant qu'on cherche, la page garde sa hauteur : la barre ne bouge pas sous les doigts. */
+.seek { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: -4px 0 24px; }
+.seek .search { margin: 0; order: 0; flex: 0 1 420px; background: var(--raise); border-color: var(--line); cursor: text; }
+.seek .search:focus-within { border-color: rgba(255,255,255,.6); }
+.seek p, .nothing p { margin: 0; }
+.nothing { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.all-seen.filtered { min-height: calc(100vh - 170px); }
 .all-seen .vu .poster > img { filter: none; }
 .all-seen .card-wrap:not(.vu) .poster > img { filter: grayscale(1) brightness(.45); }
 .all-liked :is(.seen, .loved) { display: none; }
