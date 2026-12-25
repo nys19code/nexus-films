@@ -63,6 +63,8 @@ async function inPage(expression) {
 }
 
 try {
+  // GitHub fait tout tourner en administrateur, et le navigateur intégré ignore alors les variables : il lui faut ce réglage-ci.
+  if (!MAC) for (const root of ['HKLM', 'HKCU']) execFileSync('reg', ['add', root + '\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', '/v', 'Nexus Films.exe', '/t', 'REG_SZ', '/d', '--remote-debugging-port=9444', '/f'], { stdio: 'ignore' });
   if (!MAC) { // fermé pendant qu'il démarre : il doit s'arrêter sans rien dire
     open(); const [early] = await until('une fenêtre', () => windows().length && windows()); await wait(150);
     execFileSync('taskkill', ['/PID', early]); await until('la fermeture au démarrage', () => !windows().length, 15); say('fermé pendant le démarrage : il s\'arrête');
@@ -79,9 +81,10 @@ try {
   if ((await api('maj')).nouvelle?.version !== NEW) throw new Error('La nouvelle version n\'est pas proposée');
   await wait(1500); // la page a fini de s'enregistrer
   const kept = Object.fromEntries(['state.json', 'profil.jpg'].map((f) => [f, fs.readFileSync(path.join(data, f))])), old = windows();
-  if (MAC) { await api('maj', true); say('téléchargée et vérifiée'); await api('maj-relancer', true); say('échange demandé'); }
+  const shown = MAC ? null : await until('la proposition dans la page', () => inPage(`document.querySelector('.maj-dlg[open]')?.innerText`), 30).catch((e) => { say('ATTENTION, page illisible, bouton non essayé :', e.message); return null; });
+  if (!shown) { await api('maj', true); say('téléchargée et vérifiée'); await api('maj-relancer', true); say('échange demandé'); }
   else {
-    say('la page propose :', (await until('la proposition dans la page', () => inPage(`document.querySelector('.maj-dlg[open]')?.innerText`))).replace(/\n+/g, ' | '));
+    say('la page propose :', shown.replace(/\n+/g, ' | '));
     await inPage(`document.querySelector('.maj-dlg .play').click()`); say('cliqué sur « Mettre à jour »');
   }
   await until('l\'échange', () => installed() === NEW, 60); say('remplacé :', installed());
