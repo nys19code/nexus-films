@@ -1,4 +1,4 @@
-// « Pour vous » : sélection calculée sur ce PC à partir des films vus, likés et favoris, des notes et de Ma liste.
+// « Pour vous » : sélection calculée sur ce PC à partir des films vus, des favoris, des notes et de Ma liste.
 const DAY = 86400_000;
 const KEEP = 240;    // candidats dont on vérifie la disponibilité
 const ENOUGH = 3;    // films vus nécessaires avant de proposer quelque chose
@@ -34,7 +34,7 @@ export class Taste {
   get(input) {
     const day = Math.floor(Date.now() / DAY);
     const base = JSON.stringify([input.services, input.region, input.disk]), size = Object.keys(input.seen).length + input.list.length;
-    const key = JSON.stringify([day, base, input.list.map((f) => f.id), Object.keys(input.seen), input.ratings, input.likes.map((f) => f.id), input.favorites.map((f) => f.id)]);
+    const key = JSON.stringify([day, base, input.list.map((f) => f.id), Object.keys(input.seen), input.ratings, input.favorites.map((f) => f.id)]);
     const { last } = this.store.data;
     if (last?.key === key) return last.out;
     if (this.running?.key !== key) {
@@ -47,13 +47,13 @@ export class Taste {
     // Peu de changements : on montre tout de suite la sélection précédente, la nouvelle sera prête à la prochaine visite.
     if (last?.base === base && last.out.ready && Math.abs(last.size - size) <= 10) {
       this.running.job.catch(() => {});
-      const known = new Set([...Object.keys(input.seen).map(Number), ...[...input.list, ...input.likes, ...input.favorites].map((f) => f.id)]), keep = (films) => films.filter((f) => !known.has(f.id));
+      const known = new Set([...Object.keys(input.seen).map(Number), ...[...input.list, ...input.favorites].map((f) => f.id)]), keep = (films) => films.filter((f) => !known.has(f.id));
       return { ...last.out, films: keep(last.out.films), rows: last.out.rows.map((r) => ({ ...r, films: keep(r.films) })).filter((r) => r.films.length > 2) };
     }
     return this.running.job;
   }
 
-  async #compute({ seen, ratings, list, likes, favorites }, day) {
+  async #compute({ seen, ratings, list, favorites }, day) {
     const ids = Object.keys(seen).map(Number), basis = { seen: ids.length, rated: ids.filter((id) => ratings[id]).length };
     if (ids.length + list.length < ENOUGH) return { complete: false, out: { ready: false, basis, films: [], rows: [] } };
 
@@ -62,8 +62,8 @@ export class Taste {
     const mean = marks.length >= 5 ? marks.reduce((a, b) => a + b, 0) / marks.length : 3.2;
     const weight = new Map(ids.map((id) => [id, ratings[id] ? ratings[id] - mean + 0.35 : 0.5]));
     for (const f of list) if (!weight.has(f.id)) weight.set(f.id, 0.8);
-    const loved = new Set([...likes, ...favorites].map((f) => f.id)); // un film liké ou favori compte autant qu'une très bonne note
-    for (const [films, w] of [[likes, 1.2], [favorites, 1.8]]) for (const f of films) weight.set(f.id, Math.max(weight.get(f.id) ?? 0, w));
+    const loved = new Set(favorites.map((f) => f.id)); // un favori compte autant qu'une très bonne note
+    for (const id of loved) weight.set(id, Math.max(weight.get(id) ?? 0, 1.8));
     const seeds = new Map((await Promise.all([...weight.keys()].map(async (id) => [id, await this.#learn(id)]))).filter(([, s]) => s));
 
     // 2. Genres et réalisateurs préférés.

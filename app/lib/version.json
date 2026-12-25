@@ -1,7 +1,7 @@
 {
-  "version": "1.6",
+  "version": "1.7",
   "nouveautes": [
-    "5 nouveaux trophées à gagner avec tes notes",
-    "Trie par note : les films sans note passent en premier, de la plus basse à la plus haute"
+    "Cherche un film parmi tes films vus, sur ton profil",
+    "Les notes remplacent les likés ; tes 5 favoris restent"
   ]
 }

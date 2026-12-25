@@ -4,7 +4,7 @@ import { drawCard } from './carte.js';
 import { majAtStart, majProgress, majSection } from './maj.js';
 
 const page = $('#page');
-const S = { config: null, library: [], scanning: false, list: [], seen: {}, likes: [], favorites: [], ratings: {}, history: [], profile: { name: '', photo: 0 }, avatars: [] };
+const S = { config: null, library: [], scanning: false, list: [], seen: {}, favorites: [], ratings: {}, history: [], profile: { name: '', photo: 0 }, avatars: [] };
 const mem = new Map();      // pages déjà chargées, pour un retour en arrière immédiat
 const where = new Map();    // film → où le regarder
 const scrolls = new Map();
@@ -19,7 +19,7 @@ const remember = async (key, load, ttl = 600_000) => {
 };
 const known = (key) => S.config.known.find((k) => k.key === key);
 const inList = (id) => S.list.some((f) => f.id === id);
-const marked = (kind, id) => S[kind].some((f) => f.id === id); // kind : « likes » ou « favorites »
+const favorite = (id) => S.favorites.some((f) => f.id === id);
 const FAVS = 5;
 const onDisk = (id) => S.library.filter((f) => f.film?.id === id);
 
@@ -103,13 +103,12 @@ function card(f, opts = {}) {
   const line = h('span.sub', opts.sub || f.year || '');
   const el = h('a.card', { href: opts.href || '#/film/' + f.id },
     h('span.poster', f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy', onerror: (e) => e.target.replaceWith(h('span.noposter', f.title)) }) : h('span.noposter', f.title),
-      spot, h('span.flags', h('span.seen', icon('check'), 'Vu'), h('span.loved', icon('heart')), h('span.fave', icon('star'))),
+      spot, h('span.flags', h('span.seen', icon('check'), 'Vu'), h('span.fave', icon('star'))),
       opts.progress && h('span.bar', h('i', { vars: { '--w': Math.round(opts.progress * 100) + '%' } }))),
     h('span.name', f.title), line);
   const wrap = h('div.card-wrap', { 'data-film': f.id }, el);
   wrap.classList.toggle('vu', !!S.seen[f.id]);
-  wrap.classList.toggle('aime', marked('likes', f.id));
-  wrap.classList.toggle('favori', marked('favorites', f.id));
+  wrap.classList.toggle('favori', favorite(f.id));
   if (opts.badge) spot.append(opts.badge);
   else {
     wrap._id = f.id;
@@ -117,48 +116,42 @@ function card(f, opts = {}) {
     if (where.has(f.id)) wrap._paint(where.get(f.id)); else seer.observe(wrap);
   }
   if (opts.note && f.id > 0) wrap.append(noteStars(f));
-  wrap.append(h('div.tools', f.id > 0 && seenButton(f), f.id > 0 && markButton('likes', f),
-    opts.remove ? h('button.round', { type: 'button', 'aria-label': `Retirer ${f.title}`, onclick: () => { opts.remove(); wrap.remove(); } }, icon('x')) : f.id > 0 && listButton(f), opts.star && markButton('favorites', f)));
+  wrap.append(h('div.tools', f.id > 0 && seenButton(f),
+    opts.remove ? h('button.round', { type: 'button', 'aria-label': `Retirer ${f.title}`, onclick: () => { opts.remove(); wrap.remove(); } }, icon('x')) : f.id > 0 && listButton(f), opts.star && favButton(f)));
   return wrap;
 }
 
-/** Cœur (films likés, sans limite) et étoile (cinq favoris au plus), sur les affiches et sur la fiche. */
-const MARKS = {
-  likes: { icon: 'heart', text: 'J\'aime', yes: 'Liké', add: 'Ajouter à mes likés', drop: 'Retirer de mes likés', done: 'est dans tes films likés.', undone: 'n\'est plus dans tes films likés.' },
-  favorites: { icon: 'star', text: 'Favori', yes: 'Favori', add: 'Ajouter à mes favoris', drop: 'Retirer de mes favoris', done: 'est dans tes favoris.', undone: 'n\'est plus dans tes favoris.' },
-};
-async function mark(kind, f, on) {
-  if (kind === 'favorites' && on && S.favorites.length >= FAVS) return toast(`Tu as déjà ${FAVS} favoris. Retires-en un d'abord.`, 'bad');
-  const m = MARKS[kind], before = S[kind], film = { id: f.id, title: f.title, year: f.year, poster: f.poster, backdrop: f.backdrop }, unseen = !S.seen[f.id];
-  S[kind] = !on ? before.filter((x) => x.id !== f.id) : kind === 'likes' ? [film, ...before] : [...before, film];
-  paintMarks(f.id);
+/** L'étoile des favoris (cinq au plus), sur les affiches du profil et sur la fiche. */
+async function setFavorite(f, on) {
+  if (on && S.favorites.length >= FAVS) return toast(`Tu as déjà ${FAVS} favoris. Retires-en un d'abord.`, 'bad');
+  const before = S.favorites, film = { id: f.id, title: f.title, year: f.year, poster: f.poster, backdrop: f.backdrop }, unseen = !S.seen[f.id];
+  S.favorites = on ? [...before, film] : before.filter((x) => x.id !== f.id);
+  paintFavorite(f.id);
   try {
-    const r = await api(kind, { film, on });
-    S[kind] = r[kind]; S.seen = r.seen;
+    const r = await api('favorites', { film, on });
+    S.favorites = r.favorites; S.seen = r.seen;
     if (on && unseen) { paintSeen(f.id); checkTrophies(); }
-    toast(`« ${f.title} » ${on ? m.done : m.undone}`);
-  } catch (e) { S[kind] = before; toast(e.message, 'bad'); }
-  paintMarks(f.id);
+    toast(`« ${f.title} » ${on ? 'est' : 'n\'est plus'} dans tes favoris.`);
+  } catch (e) { S.favorites = before; toast(e.message, 'bad'); }
+  paintFavorite(f.id);
 }
-function markButton(kind, f, big) {
-  const m = MARKS[kind], b = h(big ? 'button.btn.big' : 'button.round', { type: 'button', 'data-mark': kind, 'data-id': f.id, onclick: () => mark(kind, f, !marked(kind, f.id)) });
+function favButton(f, big) {
+  const b = h(big ? 'button.btn.big' : 'button.round', { type: 'button', 'data-fav': f.id, onclick: () => setFavorite(f, !favorite(f.id)) });
   b._paint = () => {
-    const on = marked(kind, f.id);
+    const on = favorite(f.id);
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
-    fill(b, icon(m.icon), big && (on ? m.yes : m.text));
-    if (!big) { b.title = on ? m.drop : m.add; b.setAttribute('aria-label', `${b.title} : ${f.title}`); }
+    fill(b, icon('star'), big && 'Favori');
+    if (!big) { b.title = on ? 'Retirer de mes favoris' : 'Ajouter à mes favoris'; b.setAttribute('aria-label', `${b.title} : ${f.title}`); }
   };
   b._paint();
   return b;
 }
-/** Met à jour les boutons et les affiches de ce film, l'étagère des favoris et le nombre de likés. */
-function paintMarks(id) {
-  for (const b of page.querySelectorAll(`[data-mark][data-id="${id}"]`)) b._paint();
-  for (const w of page.querySelectorAll(`[data-film="${id}"]`)) { w.classList.toggle('aime', marked('likes', id)); w.classList.toggle('favori', marked('favorites', id)); }
+/** Met à jour les boutons et les affiches de ce film, et l'étagère des favoris. */
+function paintFavorite(id) {
+  for (const b of page.querySelectorAll(`[data-fav="${id}"]`)) b._paint();
+  for (const w of page.querySelectorAll(`[data-film="${id}"]`)) w.classList.toggle('favori', favorite(id));
   $('#favs')?._paint();
-  const tab = page.querySelector('.chip[data-key="likes"]');
-  if (tab) fill(tab, 'Likés', S.likes.length > 0 && h('span.n', String(S.likes.length)));
 }
 
 /* Ma note : de 0,5 à 5 étoiles. Noter un film le marque comme vu ; si le film n'est plus « vu », sa note est gardée mais plus montrée. */
@@ -435,7 +428,7 @@ async function film(my, id) {
         h('p.meta', [f.year, runtime(f.runtime), f.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')),
         h('div.scores', approval(f), noteBox(mini)),
         h('div.actions', main, b?.kind === 'app' && file && h('a.btn.big', { href: '#/lecture/' + file.fid }, icon('disk'), 'Lire depuis le disque'),
-          f.trailer && h('button.btn.big', { type: 'button', onclick: () => trailer(f) }, icon('film'), 'Bande-annonce'), listBtn, seenBtn, markButton('likes', mini, true), markButton('favorites', mini, true)), hint)),
+          f.trailer && h('button.btn.big', { type: 'button', onclick: () => trailer(f) }, icon('film'), 'Bande-annonce'), listBtn, seenBtn, favButton(mini, true)), hint)),
     h('div.cols',
       h('div', f.logo && h('p.eyebrow', f.title), f.tagline && h('p.tagline', f.tagline), h('p.lead', f.overview || 'Pas de résumé disponible.'),
         h('dl.facts', f.directors.length > 0 && [h('dt', 'Réalisation'), h('dd', f.directors.join(', '))], f.original && [h('dt', 'Titre original'), h('dd', f.original)])),
@@ -702,12 +695,11 @@ const named = (f, text) => { const t = simple(f.title), q = simple(text); return
 /** Tris du profil. Chaque tri part dans son sens habituel : A → Z, ou le plus récent d'abord. */
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, ignorePunctuation: true, sensitivity: 'base' });
 const released = (f) => f.date || f.year || '';
-const rank = (id) => (marked('favorites', id) ? 0 : marked('likes', id) ? 1 : 2);
 const SORTS = {
   date: (a, b) => (b.at || 0) - (a.at || 0) || byTitle(a, b),
   titre: byTitle,
   note: (a, b) => myNote(b.id) - myNote(a.id) || byTitle(a, b),
-  favoris: (a, b) => rank(a.id) - rank(b.id) || byTitle(a, b), // les favoris, puis les likés, puis le reste
+  favoris: (a, b) => favorite(b.id) - favorite(a.id) || byTitle(a, b),
   sortie: (a, b) => (released(b) > released(a)) - (released(b) < released(a)) || byTitle(a, b),
 };
 const pref = { get: () => { try { return JSON.parse(localStorage.getItem('tri')) || {}; } catch { return {}; } }, set: (v) => { try { localStorage.setItem('tri', JSON.stringify(v)); } catch { /* sans importance */ } } };
@@ -716,7 +708,7 @@ const day = (t) => new Date(t).toLocaleDateString('fr-BE', { day: 'numeric', mon
 async function profile(my, params) {
   const { films } = await api('vus');
   if (my !== route) return;
-  const resume = continuing(), view = ['likes', 'liste', 'reprise'].includes(params.get('vue')) ? params.get('vue') : 'vus';
+  const resume = continuing(), view = ['liste', 'reprise'].includes(params.get('vue')) ? params.get('vue') : 'vus';
   const tab = (key, text, n) => h('button.chip', { type: 'button', 'data-key': key, 'aria-pressed': String(view === key), onclick: () => swap('#/profil' + (key === 'vus' ? '' : '?vue=' + key), key) }, text, n > 0 && h('span.n', String(n)));
   const avatar = h('button.avatar', { type: 'button', 'aria-label': 'Changer la photo de profil', onclick: editProfile }, face(), h('span.cam', icon('edit')));
   const sort = { by: 'date', back: false, stars: true, ...pref.get() };
@@ -725,20 +717,19 @@ async function profile(my, params) {
   // De la note la plus basse à la plus haute, les films sans note passent en premier : on retrouve d'un coup ceux qui restent à noter.
   const ordered = (list) => { const out = [...list].sort(sort.by === 'note' && sort.back ? (a, b) => myNote(a.id) - myNote(b.id) || byTitle(a, b) : SORTS[sort.by]); return sort.back && sort.by !== 'note' ? out.reverse() : out; };
   const note = sort.stars || sort.by === 'note';
-  const cups = showcase(my), sorter = (view === 'vus' ? films : view === 'likes' ? S.likes : view === 'liste' ? S.list : []).length > 1 && h('div.sorter',
+  const cups = showcase(my), sorter = (view === 'vus' ? films : view === 'liste' ? S.list : []).length > 1 && h('div.sorter',
     h('label.pick', h('span', 'Trier par'), h('select', { 'data-key': 'tri', onchange: (e) => change({ by: e.target.value, back: false }, 'tri') },
-      [['titre', 'Alphabet'], ['date', view === 'vus' ? 'Date de visionnage' : 'Date d\'ajout'], ['sortie', 'Date de sortie'], view !== 'liste' && ['note', 'Ma note'], view === 'vus' && ['favoris', 'Favoris, likés, vus'], view === 'likes' && ['favoris', 'Favoris d\'abord']].filter(Boolean).map(([v, t]) => h('option', { value: v, selected: v === sort.by }, t)))),
+      [['titre', 'Alphabet'], ['date', view === 'vus' ? 'Date de visionnage' : 'Date d\'ajout'], ['sortie', 'Date de sortie'], view !== 'liste' && ['note', 'Ma note'], view === 'vus' && ['favoris', 'Favoris d\'abord']].filter(Boolean).map(([v, t]) => h('option', { value: v, selected: v === sort.by }, t)))),
     h('button.round', { type: 'button', 'data-key': 'sens', 'aria-label': 'Inverser l\'ordre', title: 'Inverser l\'ordre', 'aria-pressed': String(sort.back), onclick: () => change({ back: !sort.back }, 'sens') }, icon('swap')),
     view !== 'liste' && h('button.round', { type: 'button', 'data-key': 'etoiles', 'aria-label': 'Montrer mes notes', title: note ? 'Cacher mes notes' : 'Montrer mes notes', 'aria-pressed': String(note), onclick: () => change(note ? { stars: false, ...(sort.by === 'note' && { by: 'date', back: false }) } : { stars: true }, 'etoiles') }, icon('star')));
   const lb = h('button.btn', { type: 'button', onclick: () => letterboxd() }, icon('swap'), films.length ? 'Letterboxd' : 'Importer de Letterboxd');
   fill(page,
-    h('header.profile' + (S.profile.banner ? '.with-banner' : ''), S.profile.banner && h('div.banner', bannerImg()), h('div.who', avatar, h('div', h('div.name-line', h('h1', S.profile.name || 'Mon profil'), S.profile.tag && tagPill(S.profile.tag, S.profile.tagColor)), h('p.dim', `${plural(films.length, 'film')} ${films.length > 1 ? 'vus' : 'vu'} · ${S.likes.length > 0 ? `${plural(S.likes.length, 'liké')} · ` : ''}${S.list.length} dans ma liste`)),
+    h('header.profile' + (S.profile.banner ? '.with-banner' : ''), S.profile.banner && h('div.banner', bannerImg()), h('div.who', avatar, h('div', h('div.name-line', h('h1', S.profile.name || 'Mon profil'), S.profile.tag && tagPill(S.profile.tag, S.profile.tagColor)), h('p.dim', `${plural(films.length, 'film')} ${films.length > 1 ? 'vus' : 'vu'} · ${S.list.length} dans ma liste`)),
       h('div.actions', h('button.btn', { type: 'button', onclick: editProfile }, icon('edit'), 'Modifier'), h('button.btn', { type: 'button', onclick: () => shareCard(films.length) }, icon('share'), 'Partager'), films.length > 0 && lb))),
     favShelf(films), cups.shelf,
-    h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('likes', 'Likés', S.likes.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
+    h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
     view === 'vus' ? (films.length ? seenFilms(ordered(films), (f) => card(f, { star: true, note, sub: sort.by === 'date' ? `Vu le ${day(f.at)}` : '' }), params.get('q') || '')
       : empty('Aucun film vu pour l\'instant', 'Survole une affiche et clique sur l\'œil pour dire que tu l\'as vu, ou reprends d\'un coup tous tes films notés sur Letterboxd.', lb))
-    : view === 'likes' ? (S.likes.length ? h('div.all-liked', grid(ordered(S.likes).map((f) => card(f, { star: true, note })))) : empty('Aucun film liké pour l\'instant', 'Survole l\'affiche d\'un film que tu as aimé et clique sur le cœur.'))
     : view === 'liste' ? (S.list.length ? grid(ordered(S.list).map((f) => card(f, { text: true }))) : empty('Ta liste est vide', 'Survole une affiche et clique sur « + » pour garder un film de côté.', h('a.btn', { href: '#/parcourir' }, 'Parcourir les films')))
     : resume.length ? grid(resume) : empty('Rien à reprendre', 'Les films que tu lances depuis Nexus Films apparaîtront ici.'));
 }
@@ -752,7 +743,7 @@ function seenFilms(films, draw, asked) {
     look();
   } });
   input.spellcheck = false;
-  const count = h('p.dim', { role: 'status' }), none = h('div.nothing', { hidden: true });
+  const count = h('p.dim', { role: 'status' }), none = h('div.none-seen', { hidden: true });
   const look = () => {
     const q = input.value.trim(); let n = 0;
     for (const [f, c] of cards) { const on = !q || named(f, q); c.hidden = !on; n += on; }
@@ -762,25 +753,25 @@ function seenFilms(films, draw, asked) {
     if (!n) fill(none, h('p', `Aucun de tes films vus ne correspond à « ${q} ».`), h('a.btn', { href: '#/recherche?q=' + encodeURIComponent(q) }, icon('search'), 'Chercher dans tout Nexus'));
   };
   look();
-  return [films.length > 1 && h('div.seek', h('label.search', icon('search'), input), count), none, box];
+  return [films.length > 1 && h('div.find-seen', h('label.search', icon('search'), input), count), none, box];
 }
 
 /** Les cinq films favoris, en haut du profil. */
 function favShelf(films) {
   const choose = () => {
     const left = h('p.dim', { role: 'status' }), box = h('div.pick-films');
-    const all = [...new Map([...S.favorites, ...[...S.likes].sort(byTitle), ...[...films].sort(byTitle)].map((f) => [f.id, f])).values()];
+    const all = [...new Map([...S.favorites, ...[...films].sort(byTitle)].map((f) => [f.id, f])).values()];
     const find = h('input.field', { type: 'search', placeholder: 'Chercher dans tes films', 'aria-label': 'Chercher dans tes films', autocomplete: 'off', oninput: () => list() });
     const look = () => {
       const free = FAVS - S.favorites.length;
       left.textContent = free ? `Clique sur un film pour l'ajouter ou le retirer. ${plural(free, 'place')} ${free > 1 ? 'libres' : 'libre'}.` : 'Tes 5 places sont prises. Clique sur un favori pour le retirer.';
       box.classList.toggle('full', !free);
-      for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(marked('favorites', Number(b.dataset.id))));
+      for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(favorite(Number(b.dataset.id))));
     };
     const list = () => {
       const hits = all.filter((f) => named(f, find.value));
-      fill(box, hits.length ? hits.map((f) => h('button', { type: 'button', 'data-id': f.id, 'aria-label': f.title, onclick: async () => { await mark('favorites', f, !marked('favorites', f.id)); look(); } },
-        f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy' }) : h('b', f.title), h('span.mark', icon('star')))) : h('p.dim', all.length ? 'Aucun de tes films ne porte ce titre.' : 'Marque d\'abord des films comme vus ou likés.'));
+      fill(box, hits.length ? hits.map((f) => h('button', { type: 'button', 'data-id': f.id, 'aria-label': f.title, onclick: async () => { await setFavorite(f, !favorite(f.id)); look(); } },
+        f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy' }) : h('b', f.title), h('span.mark', icon('star')))) : h('p.dim', all.length ? 'Aucun de tes films ne porte ce titre.' : 'Marque d\'abord des films comme vus.'));
       look();
     };
     list();
@@ -1055,7 +1046,7 @@ function letterboxd() {
     make.disabled = false;
   } }, 'Créer les fichiers');
   const d = dialog('Letterboxd', h('div.lb', h('h3', 'De Letterboxd vers Nexus'), h('ol', h('li', 'Sur letterboxd.com, ouvre Settings, puis Data, puis « Export your data ».'), h('li', 'Choisis ici le fichier .zip téléchargé, sans l\'ouvrir.')), h('p.dim', 'Les films que tu as notés seront marqués comme vus, avec le même nombre d\'étoiles, et ta watchlist ira dans Ma liste. Rien n\'est modifié sur Letterboxd, et rien n\'est ajouté en double.'), choose, input, out,
-    total + S.list.length > 0 && [h('hr'), h('h3', 'De Nexus vers Letterboxd'), h('p.dim', `Nexus prépare tes ${plural(total, 'film')} ${total > 1 ? 'vus' : 'vu'} avec ${notes > 1 ? `tes ${notes} notes` : notes ? 'ta note' : 'tes notes'}, et ta liste. Tu les déposes ensuite toi-même sur Letterboxd, qui ne reprend pas les likés.`),
+    total + S.list.length > 0 && [h('hr'), h('h3', 'De Nexus vers Letterboxd'), h('p.dim', `Nexus prépare tes ${plural(total, 'film')} ${total > 1 ? 'vus' : 'vu'} avec ${notes > 1 ? `tes ${notes} notes` : notes ? 'ta note' : 'tes notes'}, et ta liste. Tu les déposes ensuite toi-même sur Letterboxd.`),
       h('label.tick', dates, h('span', 'Ajouter aussi les dates à mon journal', h('span.sub', 'Letterboxd note alors chaque film au jour où il est marqué vu dans Nexus.'))), make, made]), 'lb-dlg');
 }
 

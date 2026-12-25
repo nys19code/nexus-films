@@ -31,9 +31,9 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 - **Chercher un film** et voir sur quelles applis il est disponible, dans son pays.
 - **Le lancer** : Nexus ouvre la bonne plateforme, ou lit le fichier s'il est sur le disque.
 - **Parcourir** par catégorie, ou n'afficher que les plateformes choisies.
-- **Pour vous** : une sélection calculée sur l'ordinateur à partir des films vus, likés et favoris, et de Ma liste.
+- **Pour vous** : une sélection calculée sur l'ordinateur à partir des films vus, des notes, des favoris et de Ma liste.
 - **Noter un film** : de 0,5 à 5 étoiles, sur sa fiche ou depuis le profil.
-- **Likés et favoris** : un cœur pour les films aimés, une étoile pour cinq favoris au plus, tous deux sur le profil.
+- **Favoris** : cinq films au plus, mis en avant sur le profil.
 - **Carte de visite** : « Partager », sur le profil, crée une image à copier ou à enregistrer.
 - **Profil** : films vus avec leur recherche, liste, photo, bannière, tag.
 - **Letterboxd** : Nexus reprend les films vus, les étoiles et la watchlist, et prépare des fichiers pour faire le chemin inverse.
@@ -52,7 +52,7 @@ Les données restent sur l'ordinateur, dans le dossier `data`.
 
 | Son profil | |
 | --- | --- |
-| ![Profil](captures/profil.webp)<br>**Le profil** : photo, bannière, tag, cinq favoris et vitrine de trophées. | ![Films likés](captures/likes.webp)<br>**Les likés**, avec les boutons vu, cœur, liste et étoile au survol. |
+| ![Profil](captures/profil.webp)<br>**Le profil** : photo, bannière, tag, cinq favoris et vitrine de trophées. | ![Films vus](captures/films-vus.webp)<br>**Les films vus**, avec la recherche, les notes et les boutons au survol. |
 | ![Trophées](captures/trophees.webp)<br>**Les trophées** et la progression vers chacun. | ![Carte de visite](captures/carte-de-visite.webp)<br>**La carte de visite** à envoyer à ses amis. |
 
 | Premier lancement | |

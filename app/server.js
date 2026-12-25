@@ -30,7 +30,7 @@ const config = new JsonStore(path.join(DATA, 'config.json'), {
   services: ['netflix', 'disney', 'prime', 'max', 'appletv'],
   folders: [], autoFolders: true, minSizeMb: 50,
 });
-const state = new JsonStore(path.join(DATA, 'state.json'), { list: [], seen: {}, likes: [], favorites: [], progress: {}, history: [], links: {}, films: {}, ratings: {}, profile: { name: '', photo: 0 } });
+const state = new JsonStore(path.join(DATA, 'state.json'), { list: [], seen: {}, favorites: [], progress: {}, history: [], links: {}, films: {}, ratings: {}, profile: { name: '', photo: 0 } });
 
 const clients = new Set();
 const notify = (event, data) => { for (const c of clients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -108,7 +108,7 @@ const localIds = () => { const m = new Map(); for (const [fid, f] of Object.entr
 
 const trophies = new Trophies({ tmdb, store: new JsonStore(path.join(DATA, 'trophees.json'), { films: {}, sagas: {} }), region: () => config.data.region });
 const taste = new Taste({ tmdb, store: new JsonStore(path.join(DATA, 'gouts.json'), { seeds: {}, pool: {}, last: null }), whereOf: (id) => whereOf(id) });
-const forYou = () => taste.get({ seen: state.data.seen, ratings: state.data.ratings, list: state.data.list, likes: state.data.likes, favorites: state.data.favorites, services: config.data.services, region: config.data.region,
+const forYou = () => taste.get({ seen: state.data.seen, ratings: state.data.ratings, list: state.data.list, favorites: state.data.favorites, services: config.data.services, region: config.data.region,
   disk: Object.values(library.files).filter((f) => f.online && f.film).map((f) => f.film.id).sort() });
 async function whereOf(id, region) {
   const w = sortOffers(region === undefined ? await tmdb.providers(id) : region, config.data.services);
@@ -305,7 +305,7 @@ const api = {
     return { ok: true };
   },
 
-  'GET state': async () => ({ list: state.data.list, seen: state.data.seen, likes: state.data.likes, favorites: state.data.favorites, ratings: state.data.ratings, history: state.data.history, profile: state.data.profile, avatars: await avatars() }),
+  'GET state': async () => ({ list: state.data.list, seen: state.data.seen, favorites: state.data.favorites, ratings: state.data.ratings, history: state.data.history, profile: state.data.profile, avatars: await avatars() }),
 
   // ---------- trophées ----------
   // annoncer=1 : l'interface va montrer les nouveaux trophées, on ne les signalera plus.
@@ -419,14 +419,6 @@ const api = {
     if (on) state.data.list.unshift({ ...f, at: Date.now() });
     state.save();
     return { list: state.data.list };
-  },
-  'POST likes': async (_, req) => {
-    const { film, on } = await body(req);
-    const f = slimFilm(film);
-    state.data.likes = state.data.likes.filter((x) => x.id !== f.id);
-    if (on) { state.data.likes.unshift({ ...f, at: Date.now() }); state.data.seen[f.id] ||= Date.now(); } // aimé, donc déjà vu
-    state.save();
-    return { likes: state.data.likes, seen: state.data.seen };
   },
   'POST favorites': async (_, req) => { // cinq films au plus, dans l'ordre où on les a choisis
     const { film, on } = await body(req);
