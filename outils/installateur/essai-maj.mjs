@@ -11,7 +11,7 @@ import { announce } from './annoncer.mjs';
 if (!process.env.GITHUB_ACTIONS) throw new Error('Seulement sur les ordinateurs de GitHub.');
 const MAC = process.platform === 'darwin', NEW = '99.9', HERE = import.meta.dirname, WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'essai-maj-')), given = path.resolve(process.argv[2]);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), sha = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
-const until = async (what, test, seconds = 60) => { for (let i = 0; i < seconds * 4; i++) { const v = await Promise.resolve().then(test).catch(() => null); if (v) return v; await wait(250); } throw new Error('Trop long : ' + what); };
+const until = async (what, test, seconds = 60) => { let last = ''; for (let i = 0; i < seconds * 4; i++) { const v = await Promise.resolve().then(test).catch((e) => { last = ` (${e.cause?.code || e.message || e.type})`; return null; }); if (v) return v; await wait(250); } throw new Error('Trop long : ' + what + last); };
 const home = MAC ? '/Applications/Nexus Films.app' : path.join(process.env.LOCALAPPDATA, 'Programs/Nexus Films'), app = path.join(home, MAC ? 'Contents/Resources/app' : 'app');
 const base = path.join(os.homedir(), 'Library/Application Support/Nexus Films'), data = MAC ? path.join(base, 'data') : path.join(home, 'data');
 const installed = () => JSON.parse(fs.readFileSync(path.join(app, 'lib/version.json'), 'utf8')).version, first = JSON.parse(fs.readFileSync(path.join(HERE, '../../app/lib/version.json'), 'utf8')).version;
@@ -66,6 +66,8 @@ try {
   if (!MAC) { // fermé pendant qu'il démarre : il doit s'arrêter sans rien dire
     open(); const [early] = await until('une fenêtre', () => windows().length && windows()); await wait(150);
     execFileSync('taskkill', ['/PID', early]); await until('la fermeture au démarrage', () => !windows().length, 15); say('fermé pendant le démarrage : il s\'arrête');
+    // Le navigateur intégré finit de se fermer après la fenêtre : l'adresse qui sert à regarder la page doit être libre.
+    await until('la fin du navigateur intégré', () => fetch('http://127.0.0.1:9444/json').then(() => false, () => true), 30); await wait(1000);
   }
   open();
   const before = await until('le premier lancement', () => api('state')); say('ouvert, vus :', Object.keys(before.seen).length, 'fenêtre', windows().join());
@@ -94,6 +96,7 @@ try {
   say('RÉUSSI : rouvert en', after.installee, ', données gardées, rien ne traîne');
 } catch (e) {
   for (const f of [path.join(os.tmpdir(), 'nexus-installation.txt'), path.join(base, 'moteur/journal.txt'), path.join(data, 'erreurs.txt')]) if (fs.existsSync(f)) note(`--- ${path.basename(f)}\n${fs.readFileSync(f, 'utf8').slice(-2500)}`);
+  if (!MAC) note('page : ' + await inPage(`JSON.stringify({ adresse: location.href, fenetres: [...document.querySelectorAll('dialog')].map((d) => d.className + ' ' + d.open + ' ' + d.innerText.slice(0, 200)), texte: document.body.innerText.slice(0, 300) })`).catch((x) => x.cause?.code || x.message));
   note('fenêtres : ' + windows()); note(e.stack); process.exitCode = 1;
 } finally { site.close(); for (const p of windows()) try { process.kill(Number(p)); } catch { /* déjà fermée */ } }
 sum(process.exitCode ? 'error' : 'notice'); process.exit();
