@@ -21,11 +21,11 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Installateur de Nexus Films")]
 #endif
 [assembly: AssemblyProduct("Nexus Films")]
-[assembly: AssemblyVersion("1.3.0.0")]
 
 static class Setup
 {
-    public const string Version = "1.3", Exe = "Nexus Films.exe", Remover = "Désinstaller Nexus.exe";
+    // Numero.cs est écrit par fabriquer.mjs, d'après app/lib/version.json.
+    public const string Version = Numero.Version, Exe = "Nexus Films.exe", Remover = "Désinstaller Nexus.exe";
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusFilms";
     public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Nexus Films");
 #if MISE_A_JOUR
@@ -39,7 +39,7 @@ static class Setup
     [STAThread]
     static int Main(string[] args)
     {
-        bool silent = false, wipe = false;
+        bool silent = false, wipe = false, reopen = false;
         if (Update)
         {
             var known = Registry.GetValue(@"HKEY_CURRENT_USER\" + Key, "InstallLocation", null) as string;
@@ -49,6 +49,7 @@ static class Setup
         {
             if (a == "/silencieux") silent = true;
             if (a == "/sans-raccourcis") Links = false;
+            if (a == "/relancer") reopen = true; // demandé par Nexus lui-même : il se rouvre, même si la mise à jour a raté
             if (a == "/effacer-donnees") wipe = true;
             if (a.StartsWith("/dossier=", StringComparison.Ordinal)) Folder = Path.GetFullPath(a.Substring(9).Trim('"'));
         }
@@ -66,6 +67,7 @@ static class Setup
         {
             try { if (install) Install(true, delegate { }); else Remove(wipe); return 0; }
             catch (Exception e) { File.WriteAllText(Path.Combine(Path.GetTempPath(), "nexus-installation.txt"), e.ToString()); return 1; }
+            finally { string exe = Path.Combine(Folder, Exe); if (reopen && File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Folder }); }
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -93,7 +95,8 @@ static class Setup
     {
         string app = Path.Combine(Folder, "app"), old = Path.Combine(Folder, "ancien"), exe = Path.Combine(Folder, Exe), oldExe = Path.Combine(old, Exe);
         if (Directory.Exists(old)) Directory.Delete(old, true);
-        Directory.Move(app, old);
+        // Le moteur de Nexus, ou l'antivirus, peut garder le dossier occupé un instant après la fermeture.
+        for (int n = 0; ; n++) try { Directory.Move(app, old); break; } catch (IOException) { if (n >= 25) throw; System.Threading.Thread.Sleep(300); }
         try
         {
             File.Move(exe, oldExe);

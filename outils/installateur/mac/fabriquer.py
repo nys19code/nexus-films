@@ -50,7 +50,9 @@ def build():
     script = (HERE / 'lanceur.sh').read_text('utf-8')
     for k, v in NODE.items():
         assert k in script; script = script.replace(k, v)
-    files[app + 'Info.plist'] = (HERE / 'Info.plist').read_bytes()
+    version = json.loads((ROOT / 'app/lib/version.json').read_text('utf-8'))['version']
+    info = (HERE / 'Info.plist').read_text('utf-8'); assert info.count('@NEXUS@') == 2; info = info.replace('@NEXUS@', version)
+    files[app + 'Info.plist'] = info.encode()
     files[app + 'PkgInfo'] = b'APPL????'
     files[app + 'MacOS/nexus'] = script.replace('\r\n', '\n').encode()
     files[app + 'Resources/fenetre.js'] = (HERE / 'fenetre.js').read_bytes()
@@ -68,7 +70,7 @@ def build():
     save(OUT, files)
     # La mise à jour : une petite application qui contient la nouvelle version de Nexus et l'échange avec l'ancienne.
     up = 'Mettre à jour Nexus.app/Contents/'
-    plist = (HERE / 'Info.plist').read_text('utf-8')
+    plist = info
     for a, b in (('Nexus Films<', 'Mettre à jour Nexus<'), ('films.nexus.mac<', 'films.nexus.mac.maj<'), ('>nexus<', '>maj<')):
         assert a in plist; plist = plist.replace(a, b)
     save(UPDATE, {

@@ -16,6 +16,7 @@ import { GENRES } from './lib/genres.js';
 import { Trophies } from './lib/trophees.js';
 import { Media } from './lib/media.js';
 import { MAC, diskRoot } from './lib/systeme.js';
+import { updates, PAGE } from './lib/maj.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -38,6 +39,7 @@ const tmdb = new Tmdb(config);
 const links = new Links(path.join(DATA, 'links.json'), config, state);
 const library = new Library(path.join(DATA, 'library.json'), config, tmdb, notify);
 const media = new Media(path.join(DATA, 'cache'));
+const maj = updates(ROOT, (x) => notify('maj', Math.round(x * 100) / 100));
 
 /* ---------- petites aides ---------- */
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -160,6 +162,12 @@ async function discover({ services, genre, sort, page, recent, q }) {
 /* ---------- API ---------- */
 const api = {
   'GET ouverture': async () => ({ mode: config.data.ouverture || 'son' }), // l'animation du lancement : son, muet ou non
+  // ---------- mises à jour ----------
+  'GET maj': async () => maj.check(),
+  'POST maj': async () => maj.install(),
+  'POST maj-annuler': async () => maj.cancel(),
+  'POST maj-relancer': async () => { flushAll(); return maj.restart(); },
+
   'GET config': async () => {
     const folders = await library.folders();
     return {
@@ -263,7 +271,7 @@ const api = {
   // Mac seulement : la fenêtre n'ouvre ni les autres applis ni les sélecteurs de fichiers, le serveur s'en charge.
   'POST open-url': async (_, req) => {
     const href = String((await body(req)).href || '');
-    const to = /^\/ouvrir\/\d+\/[a-z]+$/.test(href) ? `http://127.0.0.1:${port}${href}` : /^https:\/\/(www\.)?(youtube|themoviedb)\.(com|org)\//.test(href) ? href : null;
+    const to = /^\/ouvrir\/\d+\/[a-z]+$/.test(href) ? `http://127.0.0.1:${port}${href}` : /^https:\/\/(www\.)?(youtube|themoviedb)\.(com|org)\//.test(href) || href === PAGE ? href : null;
     if (!MAC || !to) throw new HttpError(400, "Je ne peux pas ouvrir ce lien.");
     spawn('open', [to], { detached: true, stdio: 'ignore' }).unref();
     return { ok: true };

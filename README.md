@@ -14,12 +14,12 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 
 ## Télécharger
 
-| Ordinateur | Tu n'as pas encore Nexus | Tu as déjà Nexus |
+| Ordinateur | Tu n'as pas encore Nexus | Tu as une version avant la 1.4 |
 | --- | --- | --- |
-| Windows | [**Installer Nexus.exe**](installateurs/Installer%20Nexus.exe?raw=true) (153 Mo) | [**Mettre à jour Nexus.exe**](installateurs/Mettre%20%C3%A0%20jour%20Nexus.exe?raw=true) (2,8 Mo) |
-| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac.zip**](installateurs/Nexus%20pour%20Mac.zip?raw=true) (2,6 Mo) | [**Mettre à jour Nexus (Mac).zip**](installateurs/Mettre%20%C3%A0%20jour%20Nexus%20%28Mac%29.zip?raw=true) (2,6 Mo) |
+| Windows | [**Installer Nexus**](https://github.com/nys19code/nexus-films/releases/latest/download/Installer-Nexus-Windows.exe) (153 Mo) | [**Mettre à jour Nexus**](https://github.com/nys19code/nexus-films/releases/latest/download/Mise-a-jour-Nexus-Windows.exe) (2,8 Mo) |
+| Mac (macOS 13.5 ou plus récent) | [**Nexus pour Mac**](https://github.com/nys19code/nexus-films/releases/latest/download/Nexus-Mac.zip) (2,6 Mo) | [**Mettre à jour Nexus**](https://github.com/nys19code/nexus-films/releases/latest/download/Mise-a-jour-Nexus-Mac.zip) (2,6 Mo) |
 
-La mise à jour remplace seulement l'application : les films vus, la liste, les favoris, le profil et la clé TMDB sont gardés.
+**Depuis la version 1.4, Nexus se met à jour tout seul :** quand une nouvelle version existe, il la propose à l'ouverture, et un clic suffit. Les films vus, la liste, les favoris, le profil et la clé TMDB sont toujours gardés.
 
 - **Windows** : ouvre le fichier. Si « Windows a protégé votre ordinateur » s'affiche, clique sur « Informations complémentaires », puis « Exécuter quand même » : Nexus n'est pas enregistré chez Microsoft.
 - **Mac** : ouvre le fichier et suis `Lisez-moi.txt`. Le Mac bloque Nexus, puis la mise à jour, à leur première ouverture : il faut les autoriser une fois. Nexus télécharge ensuite Node.js et FFmpeg, qui lit les films enregistrés sur le Mac.
@@ -37,6 +37,7 @@ La mise à jour remplace seulement l'application : les films vus, la liste, les 
 - **Profil** : films vus, liste, photo, bannière, tag, et reprise de ses films depuis Letterboxd.
 - **Trophées** : 56 coupes à gagner par nombre de films, catégorie, saga ou plateforme, dont 3 à exposer.
 - **Animation au lancement** : le clap se referme et laisse place à l'accueil. Le son ou l'animation se coupent dans les réglages.
+- **Mises à jour** : Nexus propose les nouvelles versions à l'ouverture, ou sur demande dans les réglages.
 
 Les données restent sur l'ordinateur, dans le dossier `data`.
 
@@ -75,9 +76,17 @@ Pour travailler sur l'interface dans un navigateur : `node app/server.js`, puis 
 | Windows | `node outils/installateur/fabriquer.mjs` | `Installer Nexus.exe` et `Mettre à jour Nexus.exe` |
 | Mac | `python outils/installateur/mac/fabriquer.py` | `Nexus pour Mac.zip` et `Mettre à jour Nexus (Mac).zip` |
 
-Les fichiers arrivent dans `Pour mes amis/`. Pour les publier, copie-les ensuite dans `installateurs/`. Tous se fabriquent depuis Windows. Ceux pour Mac demandent Python avec NumPy, et FFmpeg.
+Les fichiers arrivent dans `Pour mes amis/`. Tous se fabriquent depuis Windows. Ceux pour Mac demandent Python avec NumPy, et FFmpeg.
 
 > Les installateurs ne contiennent aucune clé TMDB : chacun met la sienne au premier lancement. La fabrication s'arrête si la clé de `data/config.json` se trouve dans un fichier livré.
+
+### Publier une nouvelle version
+
+1. Change le numéro et les nouveautés dans `app/lib/version.json`.
+2. Fabrique les quatre fichiers et copie-les dans `installateurs/`.
+3. Envoie le tout sur `main`, puis une étiquette du même numéro, par exemple `v1.5`.
+
+GitHub installe alors Nexus sur un Windows et un Mac, vérifie que la mise à jour marche et garde les données, puis met les fichiers en ligne. Nexus la propose ensuite à tout le monde.
 
 ## Organisation
 
@@ -87,6 +96,7 @@ Les fichiers arrivent dans `Pour mes amis/`. Pour les publier, copie-les ensuite
 | `app/public/` | L'interface |
 | `app/windows/` | La fenêtre Windows |
 | `outils/installateur/` | Les installateurs et les mises à jour, pour Windows et Mac |
+| `.github/workflows/publier.yml` | L'essai de la mise à jour sur un vrai Windows et un vrai Mac, puis la mise en ligne |
 | `outils/icone/` | L'icône : `python outils/icone/fabriquer.py` la redessine à toutes les tailles |
 | `outils/ouverture/` | Le son de l'animation du lancement : `python outils/ouverture/son.py` |
 | `outils/trophees/` | Le dessin des coupes |
@@ -98,5 +108,3 @@ Sur Mac, les fichiers MP4 et MOV sont lus directement. Les autres formats (MKV, 
 ## Crédits
 
 Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. Les disponibilités sont fournies par JustWatch et les liens directs par Wikidata. La fenêtre Windows utilise Microsoft Edge WebView2. Les vidéos sont lues avec [FFmpeg](https://ffmpeg.org), sous licence GPL ; la version Mac vient de [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static). Les noms et logos des plateformes et des films appartiennent à leurs propriétaires.
-
-> **Ce dépôt doit rester privé :** son historique contient une clé TMDB.

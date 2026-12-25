@@ -5,8 +5,8 @@
 	<key>CFBundleName</key><string>Nexus Films</string>
 	<key>CFBundleDisplayName</key><string>Nexus Films</string>
 	<key>CFBundleIdentifier</key><string>films.nexus.mac</string>
-	<key>CFBundleVersion</key><string>1.3</string>
-	<key>CFBundleShortVersionString</key><string>1.3</string>
+	<key>CFBundleVersion</key><string>@NEXUS@</string>
+	<key>CFBundleShortVersionString</key><string>@NEXUS@</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleDevelopmentRegion</key><string>fr</string>

@@ -1,6 +1,7 @@
 import { $, fill, host, windowButtons, h, icon, img, api, toast, dialog, runtime, size, plural } from './ui.js';
 import { openPlayer } from './player.js';
 import { drawCard } from './carte.js';
+import { majAtStart, majProgress, majSection } from './maj.js';
 
 const page = $('#page');
 const S = { config: null, library: [], scanning: false, list: [], seen: {}, likes: [], favorites: [], history: [], profile: { name: '', photo: 0 }, avatars: [] };
@@ -1037,6 +1038,7 @@ async function settings(my) {
       !S.config.ffmpeg && (S.config.system === 'mac' ? h('p.dim', 'Nexus lit les fichiers MP4 et MOV. Pour les autres, comme les MKV, il te propose de les ouvrir avec un autre lecteur, par exemple VLC.') : h('p.warn', 'ffmpeg est introuvable : seuls les fichiers MP4 et WebM classiques pourront être lus ici.'))),
     h('section', h('h2', 'Pays'), h('p.dim', 'Les catalogues changent d\'un pays à l\'autre.'), h('label.pick', h('span', 'Mon pays'), h('select', { onchange: async (e) => { if (await save({ region: e.target.value }, 'Pays modifié.')) render(true); } }, Object.entries(REGIONS).map(([k, v]) => h('option', { value: k, selected: k === S.config.region }, v))))),
     h('section', h('h2', 'Animation au lancement'), h('p.dim', 'Un clic ou une touche suffit pour la passer.'), h('label.pick', h('span', 'À l\'ouverture de Nexus'), h('select', { onchange: (e) => save({ ouverture: e.target.value }, 'C\'est noté pour le prochain lancement.') }, [['son', 'Animation avec le son'], ['muet', 'Animation sans le son'], ['non', 'Aucune animation']].map(([v, t]) => h('option', { value: v, selected: v === S.config.ouverture }, t))))),
+    majSection(),
     S.config.system !== 'mac' && h('section', h('h2', 'Raccourcis'), h('p.dim', 'Pour ouvrir Nexus depuis le Bureau ou le menu Démarrer.'), h('div.actions', [['bureau', 'Mettre sur le Bureau', 'Raccourci créé sur le Bureau.'], ['menu', 'Ajouter au menu Démarrer', 'Nexus est dans le menu Démarrer.']].map(([where, text, done]) => h('button.btn', { type: 'button', onclick: async () => { try { await api('shortcut', { where }); toast(done); } catch (e) { toast(e.message, 'bad'); } } }, icon('out'), text)))),
     h('section', h('h2', 'Catalogue'), h('p.dim', S.config.catalogue ? 'Connecté à TMDB avec ta clé.' : 'Il manque ta clé TMDB. Elle est gratuite.'),
       h('button.btn', { type: 'button', onclick: askKey }, S.config.catalogue ? 'Changer ma clé' : 'Mettre ma clé')),
@@ -1130,6 +1132,7 @@ async function loadState() { Object.assign(S, await api('state')); paintMe(); }
 function live() {
   const es = new EventSource('/api/events');
   let t = null;
+  es.addEventListener('maj', (e) => majProgress(Number(e.data)));
   es.addEventListener('library', () => {
     t ??= setTimeout(async () => {
       t = null;
@@ -1154,4 +1157,5 @@ try {
   checkTrophies(9000);
   await window.ouverture; // l'animation du lancement passe avant les messages
   if (S.config.welcome) welcome(); else if (!S.config.catalogue) askKey();
+  majAtStart();
 } catch (e) { fill(page, failure(e, () => location.reload())); window.accueilPret?.(); }

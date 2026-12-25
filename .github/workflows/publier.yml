@@ -1,0 +1,71 @@
+# Quand une étiquette de version (v1.4) est envoyée, un Windows et un Mac prêtés par GitHub installent Nexus, vérifient qu'il se met bien
+# à jour tout seul en gardant ses données, puis les fichiers de « installateurs » sont mis sur la page de téléchargement.
+# C'est là que Nexus cherche ses mises à jour. La branche « essai » fait la même chose, sans rien publier.
+name: Publier
+on:
+  push:
+    tags: ['v*']
+    branches: ['essai']
+permissions:
+  contents: write
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/essai' }}
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: git lfs pull --include "installateurs/*"
+      - run: node outils/installateur/essai-maj.mjs "installateurs/Installer Nexus.exe"
+      - name: Noms sans espace ni accent, pour les adresses
+        run: |
+          mkdir page
+          cp "installateurs/Installer Nexus.exe" page/Installer-Nexus-Windows.exe
+          cp "installateurs/Mettre à jour Nexus.exe" page/Mise-a-jour-Nexus-Windows.exe
+          cp "installateurs/Nexus pour Mac.zip" page/Nexus-Mac.zip
+          cp "installateurs/Mettre à jour Nexus (Mac).zip" page/Mise-a-jour-Nexus-Mac.zip
+          node outils/installateur/annoncer.mjs page/*.exe page/*.zip > mise-a-jour.json && mv mise-a-jour.json page/ && cat page/mise-a-jour.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: page
+          compression-level: 0
+          retention-days: 3
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+      - run: git lfs pull --include "installateurs/Nexus pour Mac.zip"
+      - run: node outils/installateur/essai-maj.mjs "installateurs/Nexus pour Mac.zip"
+  page:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: page
+          path: page
+      - name: Page de téléchargement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [ "$(node -p "require('./app/lib/version.json').version")" = "$v" ] || { echo "L'étiquette et version.json ne donnent pas la même version."; exit 1; }
+          node -p "require('./app/lib/version.json').nouveautes.map((x) => '- ' + x).join('\n') + '\n\n' + require('fs').readFileSync('outils/installateur/notes.md', 'utf8')" > notes.txt
+          # la même version, refaite : ses fichiers sont remplacés
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then gh release upload "$GITHUB_REF_NAME" --clobber page/*; exit; fi
+          gh release create "$GITHUB_REF_NAME" --title "Nexus Films $v" --notes-file notes.txt page/*
