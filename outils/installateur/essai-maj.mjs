@@ -15,7 +15,10 @@ const until = async (what, test, seconds = 60) => { for (let i = 0; i < seconds 
 const home = MAC ? '/Applications/Nexus Films.app' : path.join(process.env.LOCALAPPDATA, 'Programs/Nexus Films'), app = path.join(home, MAC ? 'Contents/Resources/app' : 'app');
 const base = path.join(os.homedir(), 'Library/Application Support/Nexus Films'), data = MAC ? path.join(base, 'data') : path.join(home, 'data');
 const installed = () => JSON.parse(fs.readFileSync(path.join(app, 'lib/version.json'), 'utf8')).version, first = JSON.parse(fs.readFileSync(path.join(HERE, '../../app/lib/version.json'), 'utf8')).version;
-const say = (...x) => console.log(new Date().toISOString().slice(11, 19), ...x);
+// Le résumé est aussi joint au passage, lisible sur GitHub sans ouvrir le journal.
+const lines = [], note = (x) => { lines.push(String(x)); console.log(x); }, say = (...x) => note([new Date().toISOString().slice(11, 19), ...x].join(' '));
+const sum = (kind) => console.log(`::${kind} title=Mise à jour ${MAC ? 'Mac' : 'Windows'}::${lines.join('\n').slice(-6000).replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
+process.on('uncaughtException', (e) => { note(e.stack); sum('error'); process.exit(1); });
 
 // 1. L'installation, comme chez quelqu'un.
 let update;
@@ -76,7 +79,7 @@ try {
   if (!MAC) say('Windows affiche la version', execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NexusFilms', '/v', 'DisplayVersion']).toString().trim().split(/\s+/).at(-1));
   say('RÉUSSI : rouvert en', after.installee, ', données gardées, rien ne traîne');
 } catch (e) {
-  for (const f of [path.join(os.tmpdir(), 'nexus-installation.txt'), path.join(base, 'moteur/journal.txt'), path.join(data, 'erreurs.txt')]) if (fs.existsSync(f)) console.log('---', path.basename(f), '\n' + fs.readFileSync(f, 'utf8').slice(-3000));
-  console.log('fenêtres :', windows()); console.error(e); process.exitCode = 1;
+  for (const f of [path.join(os.tmpdir(), 'nexus-installation.txt'), path.join(base, 'moteur/journal.txt'), path.join(data, 'erreurs.txt')]) if (fs.existsSync(f)) note(`--- ${path.basename(f)}\n${fs.readFileSync(f, 'utf8').slice(-2500)}`);
+  note('fenêtres : ' + windows()); note(e.stack); process.exitCode = 1;
 } finally { site.close(); for (const p of windows()) try { process.kill(Number(p)); } catch { /* déjà fermée */ } }
-process.exit();
+sum(process.exitCode ? 'error' : 'notice'); process.exit();
