@@ -1,4 +1,4 @@
-// Export Letterboxd (.zip, ou un des .csv qu'il contient) → films notés, films vus et watchlist.
+// Export Letterboxd (.zip, ou un des .csv qu'il contient) → films notés, films vus et watchlist. Et l'inverse : des fichiers que Letterboxd sait importer.
 import zlib from 'node:zlib';
 
 const MAX = 40_000_000;
@@ -41,7 +41,10 @@ export function parseCsv(text) {
   return lines.filter((l) => l.length > 1).map((l) => Object.fromEntries(head.map((k, i) => [k.trim(), l[i] ?? ''])));
 }
 
-const films = (text) => parseCsv(text).filter((r) => r.Name).map((r) => ({ title: r.Name.trim(), year: Number(r.Year) || null, date: Date.parse(r['Watched Date'] || r.Date) || null, watched: !!r['Watched Date'], rating: Number(r.Rating) || null }));
+/** Une note va de 0,5 à 5, par demi-étoile. */
+export const isRating = (n) => typeof n === 'number' && n >= 0.5 && n <= 5 && Number.isInteger(n * 2);
+const half = (v) => { const n = Number(v); return isRating(n) ? n : null; };
+const films = (text) => parseCsv(text).filter((r) => r.Name).map((r) => ({ title: r.Name.trim(), year: Number(r.Year) || null, date: Date.parse(r['Watched Date'] || r.Date) || null, watched: !!r['Watched Date'], rating: half(r.Rating) }));
 
 export function readExport(buf, name = '') {
   let rated = [], watched = [], wish = [];
@@ -61,4 +64,15 @@ export function readExport(buf, name = '') {
   }
   const has = new Set(rated.map((f) => f.title + f.year));
   return { rated, wish, others: watched.filter((f) => !has.has(f.title + f.year)) };
+}
+
+/** Le jour, sans l'heure. Les dates venues de Letterboxd sont à minuit pile en temps universel : elles gardent leur jour partout. */
+const day = (t) => { const d = new Date(t); return t % 86400_000 === 0 ? d.toISOString().slice(0, 10) : [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
+/** Letterboxd et les tableurs n'écrivent pas les guillemets de la même façon : un titre n'en contient donc jamais. */
+const cell = (v) => { const s = String(v ?? '').replace(/["\\]/g, "'").replace(/\s+/g, ' ').trim(); return s.includes(',') ? `"${s}"` : s; };
+
+/** Format décrit sur letterboxd.com/about/importing-data. Le numéro TMDB désigne le film exact ; le titre et l'année sont là pour s'y retrouver. */
+export function writeCsv(list, { ratings = null, dates = false } = {}) {
+  const head = ['tmdbID', 'Title', 'Year', ...(ratings ? ['Rating'] : []), ...(dates ? ['WatchedDate'] : [])];
+  return [head, ...list.map((f) => [f.id, f.title, f.year, ...(ratings ? [isRating(ratings[f.id]) ? ratings[f.id] : ''] : []), ...(dates ? [f.at ? day(f.at) : ''] : [])])].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

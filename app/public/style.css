@@ -117,6 +117,17 @@ main { padding: 18px var(--pad) 72px; }
 .approval .dial { flex: none; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: radial-gradient(closest-side, #101116 81%, transparent 83%), conic-gradient(var(--tone) calc(var(--n) * 1%), rgba(255,255,255,.22) 0); }
 .approval .dial b { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .approval > span:last-child { display: grid; line-height: 1.35; } .approval .sub { color: var(--soft); font-size: 13px; }
+/* Ma note : une bande découpée en cinq étoiles, dorée jusqu'à la note. */
+.stars { display: block; width: max-content; font-size: 19px; inline-size: 5em; block-size: 1em; cursor: pointer; background: linear-gradient(90deg, #ffc93d var(--n, 0%), rgba(255,255,255,.3) 0); -webkit-mask: url(/assets/etoile.svg) 0 0 / 20% 100% repeat-x; mask: url(/assets/etoile.svg) 0 0 / 20% 100% repeat-x; }
+.stars.big { font-size: 32px; }
+.card-wrap > .stars { margin-top: 5px; }
+.card-wrap:has(> .stars:focus-visible) { outline: 2px solid #fff; outline-offset: 6px; border-radius: var(--r); }
+.card-wrap > .stars:not(.on) { opacity: .45; } .card-wrap:hover > .stars, .card-wrap > .stars:focus-visible { opacity: 1; }
+.scores { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 40px; }
+.my-note { display: grid; gap: 1px; line-height: 1.35; }
+.my-note:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 6px; border-radius: 6px; }
+.my-note .sub { color: var(--soft); }
+.my-note button { margin-left: 10px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .dots { position: absolute; z-index: 1; right: 28px; bottom: 30px; display: flex; }
 .dots button { width: 22px; height: 26px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
 .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.42); transition: width .2s, background .2s; }
@@ -329,6 +340,11 @@ main > .hero { margin-top: 0; }
 .lb { display: grid; gap: 16px; justify-items: start; }
 .lb ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .lb p { margin: 0; }
+.lb h3 { font: 650 17px/1.2 var(--display); }
+.lb hr { width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
+.tick { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.tick input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: #fff; }
+.tick .sub { white-space: normal; }
 .lb-out { display: grid; gap: 14px; width: 100%; }
 .lb-out:empty { display: none; }
 .lb-out > div { display: grid; gap: 10px; justify-items: start; }

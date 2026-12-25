@@ -1,6 +1,8 @@
 {
-  "version": "1.4",
+  "version": "1.5",
   "nouveautes": [
-    "Nexus te propose maintenant ses mises à jour quand tu l'ouvres"
+    "Note tes films de 0,5 à 5 étoiles, sur leur fiche ou sur ton profil",
+    "L'import Letterboxd reprend tes étoiles",
+    "Exporte tes films vus, tes notes et ta liste vers Letterboxd"
   ]
 }

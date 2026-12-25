@@ -10,7 +10,7 @@ import { JsonStore, flushAll } from './lib/store.js';
 import { Tmdb, slim } from './lib/tmdb.js';
 import { Links, SERVICES, sortOffers, providerKey } from './lib/services.js';
 import { Library, searchMatch } from './lib/library.js';
-import { readExport } from './lib/letterboxd.js';
+import { readExport, writeCsv, isRating } from './lib/letterboxd.js';
 import { Taste } from './lib/gouts.js';
 import { GENRES } from './lib/genres.js';
 import { Trophies } from './lib/trophees.js';
@@ -83,6 +83,18 @@ async function filmCard(id) {
 const fillDates = () => Promise.all(Object.keys(state.data.seen).filter((id) => state.data.films[id]?.date === undefined).map((id) => filmCard(Number(id)).catch(() => {})));
 /** Letterboxd utilise les titres anglais de TMDB : on cherche en anglais, en restant strict sur le titre. */
 const letterboxdMatch = async ({ title, year }) => (await searchMatch(tmdb, { language: 'en-US', include_adult: 'false' }, title, year, 0.8))?.id || null;
+/** Enregistre un fichier dans Téléchargements, sans jamais en remplacer un autre. */
+async function toDownloads(name, ext, data) {
+  const dir = process.env.NEXUS_TELECHARGEMENTS || (!MAC && await ps("(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path").catch(() => '')) || path.join(os.homedir(), 'Downloads');
+  for (let i = 1; ; i++) {
+    const file = path.join(dir, `${name}${i > 1 ? ` (${i})` : ''}.${ext}`);
+    try { await fsp.writeFile(file, data, { flag: 'wx' }); return file; } catch (e) { if (e.code !== 'EEXIST' || i > 500) throw new HttpError(500, 'Le fichier n\'a pas pu être enregistré dans Téléchargements.'); }
+  }
+}
+function showFile(file) {
+  if (!IN_APP) return;
+  if (MAC) execFile('open', ['-R', file], () => {}); else spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true, stdio: 'ignore' }).on('error', () => {});
+}
 const slimFilm = (f) => ({ id: num(f?.id), title: String(f.title || '').slice(0, 300), year: String(f.year || '').slice(0, 4), poster: f.poster ? String(f.poster).slice(0, 100) : null, backdrop: f.backdrop ? String(f.backdrop).slice(0, 100) : null });
 const ps = (script, env = {}) => new Promise((resolve, reject) => {
   execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', script], { windowsHide: true, env: { ...process.env, ...env } }, (e, out) => (e ? reject(e) : resolve(out.trim())));
@@ -271,7 +283,7 @@ const api = {
   // Mac seulement : la fenêtre n'ouvre ni les autres applis ni les sélecteurs de fichiers, le serveur s'en charge.
   'POST open-url': async (_, req) => {
     const href = String((await body(req)).href || '');
-    const to = /^\/ouvrir\/\d+\/[a-z]+$/.test(href) ? `http://127.0.0.1:${port}${href}` : /^https:\/\/(www\.)?(youtube|themoviedb)\.(com|org)\//.test(href) || href === PAGE ? href : null;
+    const to = /^\/ouvrir\/\d+\/[a-z]+$/.test(href) ? `http://127.0.0.1:${port}${href}` : /^https:\/\/(www\.)?(youtube|themoviedb|letterboxd)\.(com|org)\//.test(href) || href === PAGE ? href : null;
     if (!MAC || !to) throw new HttpError(400, "Je ne peux pas ouvrir ce lien.");
     spawn('open', [to], { detached: true, stdio: 'ignore' }).unref();
     return { ok: true };
@@ -293,7 +305,7 @@ const api = {
     return { ok: true };
   },
 
-  'GET state': async () => ({ list: state.data.list, seen: state.data.seen, likes: state.data.likes, favorites: state.data.favorites, history: state.data.history, profile: state.data.profile, avatars: await avatars() }),
+  'GET state': async () => ({ list: state.data.list, seen: state.data.seen, likes: state.data.likes, favorites: state.data.favorites, ratings: state.data.ratings, history: state.data.history, profile: state.data.profile, avatars: await avatars() }),
 
   // ---------- trophées ----------
   // annoncer=1 : l'interface va montrer les nouveaux trophées, on ne les signalera plus.
@@ -340,14 +352,8 @@ const api = {
   'POST carte': async (_, req) => {
     const png = await bytes(req, 20_000_000);
     if (png.length < 100 || png.readUInt32BE(0) !== 0x89504e47) throw new HttpError(400, 'Cette image n\'est pas lisible.');
-    const dir = process.env.NEXUS_TELECHARGEMENTS || (!MAC && await ps("(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path").catch(() => '')) || path.join(os.homedir(), 'Downloads');
-    const name = `Carte Nexus ${state.data.profile.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim()}`.trim();
-    let file;
-    for (let i = 1; ; i++) {
-      file = path.join(dir, `${name}${i > 1 ? ` (${i})` : ''}.png`);
-      try { await fsp.writeFile(file, png, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST' || i > 500) throw new HttpError(500, 'La carte n\'a pas pu être enregistrée dans Téléchargements.'); }
-    }
-    if (IN_APP) { if (MAC) execFile('open', ['-R', file], () => {}); else spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true, stdio: 'ignore' }).on('error', () => {}); }
+    const file = await toDownloads(`Carte Nexus ${state.data.profile.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim()}`.trim(), 'png', png);
+    showFile(file);
     return { name: path.basename(file) };
   },
   'POST photo': async (_, req) => { // l'interface envoie toujours un petit JPEG carré
@@ -370,7 +376,7 @@ const api = {
     }
     const all = url.searchParams.get('tout') === '1';
     const missing = [], wished = [];
-    let added = 0, already = 0, dated = 0, offline = null;
+    let added = 0, already = 0, dated = 0, noted = 0, renoted = 0, offline = null;
     const each = (films, act) => Promise.all(films.map(async (f) => {
       try {
         const id = await letterboxdMatch(f);
@@ -383,7 +389,7 @@ const api = {
         already++; // la date du journal est la bonne ; sinon on garde la plus ancienne des deux
         if (f.date && f.date !== old && (f.watched || f.date < old)) { state.data.seen[id] = f.date; dated++; }
       }
-      if (f.rating) state.data.ratings[id] = f.rating;
+      if (f.rating) { noted++; if (state.data.ratings[id] !== f.rating) renoted++; state.data.ratings[id] = f.rating; } // la note de Letterboxd remplace celle d'ici
     });
     // La watchlist va dans Ma liste, sans les films déjà vus ni ceux qui y sont déjà.
     await each(found.wish, (id, f, card) => { wished.push({ ...card, at: f.date || Date.now() }); });
@@ -392,7 +398,18 @@ const api = {
     state.data.list = [...state.data.list, ...fresh];
     state.save();
     if (offline) throw offline;
-    return { added, already, dated, listed: state.data.list.length - before, wish: found.wish.length, wishSeen: wished.filter((f) => state.data.seen[f.id]).length, missing: missing.sort((x, y) => x.title.localeCompare(y.title)), others: all ? 0 : found.others.length, seen: state.data.seen, list: state.data.list };
+    return { added, already, dated, noted, renoted, ratings: state.data.ratings, listed: state.data.list.length - before, wish: found.wish.length, wishSeen: wished.filter((f) => state.data.seen[f.id]).length, missing: missing.sort((x, y) => x.title.localeCompare(y.title)), others: all ? 0 : found.others.length, seen: state.data.seen, list: state.data.list };
+  },
+
+  /** L'inverse : un fichier avec les films vus et leurs notes, un autre avec Ma liste, à déposer sur Letterboxd. */
+  'POST letterboxd-export': async (_, req) => {
+    const { dates } = await body(req), { seen, ratings, films, list } = state.data;
+    const ids = Object.keys(seen).map(Number).sort((a, b) => seen[b] - seen[a]), done = {};
+    if (!ids.length && !list.length) throw new HttpError(400, 'Il n\'y a encore aucun film à exporter.');
+    if (list.length) done.list = await toDownloads('Nexus vers Letterboxd - ma liste', 'csv', writeCsv(list));
+    if (ids.length) done.seen = await toDownloads('Nexus vers Letterboxd - films vus', 'csv', writeCsv(ids.map((id) => ({ ...films[id], id, at: seen[id] })), { ratings, dates: dates === true }));
+    showFile(done.seen || done.list);
+    return { seen: done.seen && path.basename(done.seen), list: done.list && path.basename(done.list), films: ids.length, notes: ids.filter((id) => ratings[id]).length, listed: list.length };
   },
 
   'POST list': async (_, req) => {
@@ -425,6 +442,13 @@ const api = {
     if (on) state.data.seen[num(id)] = Date.now(); else delete state.data.seen[num(id)];
     state.save();
     return { seen: state.data.seen };
+  },
+  'POST rating': async (_, req) => { // de 0,5 à 5 par demi-étoile ; 0 enlève la note
+    const { film, value } = await body(req), f = slimFilm(film);
+    if (value !== 0 && !isRating(value)) throw new HttpError(400, 'Cette note n\'est pas valable.');
+    if (value) { state.data.ratings[f.id] = value; state.data.seen[f.id] ||= Date.now(); } else delete state.data.ratings[f.id]; // noté, donc déjà vu
+    state.save();
+    return { ratings: state.data.ratings, seen: state.data.seen };
   },
   'POST history': async (_, req) => {
     const { film, key, name } = await body(req);

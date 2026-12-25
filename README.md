@@ -32,9 +32,11 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 - **Le lancer** : Nexus ouvre la bonne plateforme, ou lit le fichier s'il est sur le disque.
 - **Parcourir** par catégorie, ou n'afficher que les plateformes choisies.
 - **Pour vous** : une sélection calculée sur l'ordinateur à partir des films vus, likés et favoris, et de Ma liste.
+- **Noter un film** : de 0,5 à 5 étoiles, sur sa fiche ou depuis le profil.
 - **Likés et favoris** : un cœur pour les films aimés, une étoile pour cinq favoris au plus, tous deux sur le profil.
 - **Carte de visite** : « Partager », sur le profil, crée une image à copier ou à enregistrer.
-- **Profil** : films vus, liste, photo, bannière, tag, et reprise de ses films depuis Letterboxd.
+- **Profil** : films vus, liste, photo, bannière, tag.
+- **Letterboxd** : Nexus reprend les films vus, les étoiles et la watchlist, et prépare des fichiers pour faire le chemin inverse.
 - **Trophées** : 56 coupes à gagner par nombre de films, catégorie, saga ou plateforme, dont 3 à exposer.
 - **Animation au lancement** : le clap se referme et laisse place à l'accueil. Le son ou l'animation se coupent dans les réglages.
 - **Mises à jour** : Nexus propose les nouvelles versions à l'ouverture, ou sur demande dans les réglages.
