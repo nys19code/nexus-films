@@ -717,11 +717,8 @@ async function profile(my, params) {
   const sort = { by: 'date', back: false, stars: true, ...pref.get() };
   if (!SORTS[sort.by]) sort.by = 'date';
   const change = (o, key) => { pref.set({ ...sort, ...o }); swap(location.hash, key); };
-  const ordered = (list) => {
-    const out = [...list].sort(SORTS[sort.by]);
-    if (sort.back) out.reverse();
-    return sort.by === 'note' ? [...out.filter((f) => myNote(f.id)), ...out.filter((f) => !myNote(f.id))] : out; // les films sans note restent à la fin
-  };
+  // De la note la plus basse à la plus haute, les films sans note passent en premier : on retrouve d'un coup ceux qui restent à noter.
+  const ordered = (list) => { const out = [...list].sort(sort.by === 'note' && sort.back ? (a, b) => myNote(a.id) - myNote(b.id) || byTitle(a, b) : SORTS[sort.by]); return sort.back && sort.by !== 'note' ? out.reverse() : out; };
   const note = sort.stars || sort.by === 'note';
   const cups = showcase(my), sorter = (view === 'vus' ? films : view === 'likes' ? S.likes : view === 'liste' ? S.list : []).length > 1 && h('div.sorter',
     h('label.pick', h('span', 'Trier par'), h('select', { 'data-key': 'tri', onchange: (e) => change({ by: e.target.value, back: false }, 'tri') },
