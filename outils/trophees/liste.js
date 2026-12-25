@@ -1,7 +1,7 @@
 // id: { m: métal, p: socle, s: anses, t: dessus, g: [médaillon, ...args], pl: plaque }
 const T = (t, font, fill, o = {}) => ({ t, font, fill, ...o });
 const IMP = 'Impact', BAH = 'Bahnschrift', BLK = 'Segoe UI Black', PAL = 'Palatino Linotype', GEO = 'Georgia';
-const nb = (n, c) => [T(n, IMP, c, { h: 118, ls: 4 }), T('FILMS VUS', BAH, c, { h: 34, w: 700, ls: 6 })];
+const nb = (n, c, what = 'FILMS VUS') => [T(n, IMP, c, { h: 118, ls: 4 }), T(what, BAH, c, { h: 34, w: 700, ls: 6 })];
 const LIST = {
   'films-10': { m: 'bronze', g: ['ticket'], pl: { bg: ['#7a3412', '#4a1a06'], l: nb('10', '#ffe9d0') } },
   'films-50': { m: 'argent', g: ['clap'], pl: { bg: ['#2c4a6e', '#142840'], l: nb('50', '#ffffff') } },
@@ -9,6 +9,12 @@ const LIST = {
   'films-250': { m: 'emeraude', p: 'foret', s: 'pellicule', g: ['camera'], pl: { bg: ['#0c5a34', '#032414'], l: nb('250', '#eafff0') } },
   'films-500': { m: 'rubis', p: 'vin', s: 'ailesor', t: 'bobines', g: ['etoile'], pl: { bg: ['#7a0a14', '#360206'], l: nb('500', '#ffe9a8') } },
   'films-1000': { m: 'platine', p: 'glace', s: 'ailesargent', t: 'couronne', g: ['couronne'], pl: { bg: ['#1c5a78', '#0a2230'], l: nb('1000', '#ffffff') } },
+
+  'notes-50': { m: 'saphir', p: 'nuit', s: 'plume', g: ['carnet'], pl: { bg: ['#1d3f8f', '#0a1740'], l: nb('50', '#ffffff', 'FILMS NOTÉS') } },
+  'notes-500': { m: 'violet', p: 'prune', s: 'laurier', t: 'couronne', g: ['marteau'], pl: { bg: ['#4a1f8a', '#170633'], l: nb('500', '#ffe9a8', 'FILMS NOTÉS') } },
+  'cinq-etoiles': { m: 'or', p: 'rouge', s: 'etoilesor', t: 'etoiles', g: ['coupdecoeur'], pl: { bg: ['#a01620', '#3a0408'], ring: '#ffd75a', l: [T('5 ÉTOILES', IMP, '#ffe07a', { ls: 4 })] } },
+  'navets': { m: 'rose', p: 'foret', s: 'navets', t: 'navets', g: ['navet'], pl: { bg: ['#3f8f3a', '#123a14'], l: [T('NAVETS', BLK, '#fff', { w: 900, ls: 2, rot: '-6 5 -5 6 -4 6' })] } },
+  'nuancier': { m: 'turquoise', p: 'lagon', s: 'paliers', g: ['demi'], pl: { bg: ['#0f7f88', '#04303a'], ring: '#ffd75a', l: [T('TOUTES', IMP, '#fff', { ls: 5 }), T('LES NOTES', IMP, '#ffd75a', { ls: 3 })] } },
 
   'horreur': { m: 'rubis', p: 'vin', s: 'chauve', t: 'main', g: ['tuile', 'horreur', 286, 112, 84], pl: { bg: ['#2a0408', '#0b0204'], l: [T('HORREUR', IMP, '#f3202c', { f: 'rough', ls: 4 })], drip: '#b3121d' } },
   'romance': { m: 'rose', p: 'prune', s: 'coeurs', t: 'coeurs', g: ['tuile', 'romance', 270, 112, 114], pl: { bg: ['#a3245c', '#4b1650'], l: [T('Romance', 'Segoe Script', '#fff3e6', { w: 700 })] } },

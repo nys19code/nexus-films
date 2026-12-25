@@ -26,13 +26,18 @@ const SAGAS = [
 ];
 
 /** La petite description de chaque trophée. */
-const NOTES = {
+const TEXTS = {
   'films-10': 'Le début de l’aventure : tes dix premiers films.',
   'films-50': 'Cinquante films au compteur, le cinéma devient une habitude.',
   'films-100': 'Cent films vus. Tu connais les génériques de fin par cœur.',
   'films-250': 'À ce stade, tu pourrais tenir la cabine de projection.',
   'films-500': 'Cinq cents films : on vient te demander quoi regarder.',
   'films-1000': 'Mille films. Peu de gens vont jusque-là.',
+  'notes-50': 'Ton avis compte : cinquante films passés au crible.',
+  'notes-500': 'Cinq cents verdicts rendus. Les réalisateurs tremblent.',
+  'cinq-etoiles': 'Tes films parfaits, ceux que tu défendras toujours.',
+  'navets': 'Il fallait bien que quelqu’un les regarde jusqu’au bout.',
+  'nuancier': 'D’une demi-étoile à cinq : tu sais tout nuancer.',
   'horreur': 'Portes qui grincent, caves sombres et lumières qui s’éteignent.',
   'romance': 'Coups de foudre, grands discours et baisers sous la pluie.',
   'action': 'Explosions, poursuites et héros qui ne se retournent jamais.',
@@ -87,6 +92,11 @@ const NOTES = {
 
 const LIST = [
   ...[[10, 'Premier ticket'], [50, 'Cinéphile'], [100, 'Centurion'], [250, 'Projectionniste'], [500, 'Maître du 7e art'], [1000, 'Légende']].map(([n, name]) => ({ id: 'films-' + n, group: 'films', name, text: `Voir ${n} films`, goal: n, make: count(() => true) })),
+  { id: 'notes-50', group: 'notes', name: 'Critique', text: 'Noter 50 films', goal: 50, rated: true, make: count((f) => f.rating) },
+  { id: 'notes-500', group: 'notes', name: 'Grand jury', text: 'Noter 500 films', goal: 500, rated: true, make: count((f) => f.rating) },
+  { id: 'cinq-etoiles', group: 'notes', name: 'Coups de cœur', text: 'Mettre 5 étoiles à 10 films', goal: 10, rated: true, make: count((f) => f.rating === 5) },
+  { id: 'navets', group: 'notes', name: 'Navets', text: 'Mettre 1 étoile ou moins à 10 films', goal: 10, rated: true, make: count((f) => f.rating > 0 && f.rating <= 1) },
+  { id: 'nuancier', group: 'notes', name: 'Toutes les notes', text: 'Utiliser les 10 notes, d’une demi-étoile à 5 étoiles', goal: 10, unit: 'notes', rated: true, make: kinds((f) => (f.rating ? [f.rating] : [])) },
   ...GENRES.map((g) => { const goal = GOALS[g.id] || 10; return { id: g.slug, group: 'genres', name: g.name, text: `Voir ${what(g, goal)}`, goal, genre: g.id, make: count((f) => f.genres.includes(g.id)) }; }),
   { id: 'marvel', group: 'sagas', name: 'Marvel', text: 'Voir 30 films Marvel', goal: 30, make: count((f) => f.marvel) },
   ...SAGAS.map(([id, name, sets, long, goal]) => ({ id, group: 'sagas', name, sets, long, goal, make: count((f) => sets.includes(f.saga)) })),
@@ -143,14 +153,14 @@ export class Trophies {
     } catch { return old?.films || null; }
   }
 
-  /** seen : { film: date }. kept : trophées déjà gagnés { id: { goal, at } }, mis à jour ici. */
-  async get(seen, kept) {
+  /** seen : { film: date }. ratings : { film: note sur 5 }. kept : trophées déjà gagnés { id: { goal, at } }, mis à jour ici. */
+  async get(seen, ratings, kept) {
     const ids = Object.keys(seen), facts = this.store.data.films;
     const fresh = Promise.all(ids.filter((id) => !facts[id]).map((id) => this.#learn(id)));
     for (const id of ids) if (facts[id] && Date.now() - facts[id].at > 20 * DAY) this.#learn(id); // sans attendre
     const parts = new Map(await Promise.all(LIST.filter((t) => t.sets).map(async (t) => [t.id, await this.#saga(t)])));
     await fresh;
-    const films = ids.map((id) => ({ ...facts[id], seen: seen[id] })).filter((f) => f.genres).sort((a, b) => a.seen - b.seen);
+    const films = ids.map((id) => ({ ...facts[id], seen: seen[id], rating: ratings[id] || 0 })).filter((f) => f.genres).sort((a, b) => a.seen - b.seen);
     const complete = films.length === ids.length;
     const out = LIST.filter((t) => !t.meta).map((t) => {
       const list = parts.get(t.id), full = t.goal || list?.length || 0, won = kept[t.id];
@@ -158,12 +168,13 @@ export class Trophies {
       const step = t.make();
       let value = 0, at = null;
       for (const f of films) { value = step(f); if (at === null && goal && value >= goal) at = f.seen; }
+      if (at !== null && t.rated) at = won?.at || Date.now(); // une note n'a pas de date : on garde le jour où le trophée est tombé
       const n = won && list ? goal : list?.length, text = t.text || (t.goal ? `Voir ${t.goal} films de ${t.long}` : `Voir ${n ? `les ${n} films de ` : ''}${t.long}`).replace('de le ', 'du ').replace('de les ', 'des ');
-      return { id: t.id, group: t.group, name: t.name, note: NOTES[t.id], text, unit: t.unit || 'films', goal, value: Math.floor(value), at, ...(t.genre && { genre: t.genre }), ...(list && { films: list }) };
+      return { id: t.id, group: t.group, name: t.name, note: TEXTS[t.id], text, unit: t.unit || 'films', goal, value: Math.floor(value), at, ...(t.genre && { genre: t.genre }), ...(list && { films: list }) };
     });
     const dates = () => out.filter((t) => t.at !== null).map((t) => t.at).sort((a, b) => a - b);
-    for (const t of LIST.filter((x) => x.meta)) { const d = dates(); out.push({ id: t.id, group: t.group, name: t.name, note: NOTES[t.id], text: t.text, unit: t.unit, goal: t.goal, value: d.length, at: d[t.goal - 1] ?? null }); }
-    if (complete) for (const t of out) { if (t.at !== null) kept[t.id] ||= { goal: t.goal }; else delete kept[t.id]; }
+    for (const t of LIST.filter((x) => x.meta)) { const d = dates(), goal = kept[t.id]?.goal || t.goal; out.push({ id: t.id, group: t.group, name: t.name, note: TEXTS[t.id], text: t.text, unit: t.unit, goal, value: d.length, at: d[goal - 1] ?? null }); } // de nouveaux trophées ne font pas perdre le platine
+    if (complete) for (const t of out) { if (t.at !== null) kept[t.id] ||= { goal: t.goal, ...(LIST.find((x) => x.id === t.id).rated && { at: t.at }) }; else delete kept[t.id]; }
     return { trophies: out, complete };
   }
 }

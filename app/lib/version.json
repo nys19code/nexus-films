@@ -1,8 +1,7 @@
 {
-  "version": "1.5",
+  "version": "1.6",
   "nouveautes": [
-    "Note tes films de 0,5 à 5 étoiles, sur leur fiche ou sur ton profil",
-    "L'import Letterboxd reprend tes étoiles",
-    "Exporte tes films vus, tes notes et ta liste vers Letterboxd"
+    "5 nouveaux trophées à gagner avec tes notes",
+    "Trie par note : les films sans note passent en premier, de la plus basse à la plus haute"
   ]
 }

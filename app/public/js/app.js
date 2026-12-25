@@ -172,7 +172,8 @@ async function rate(f, value, say = true) {
   paintSeen(f.id);
   try {
     const r = await (noting = noting.catch(() => {}).then(() => api('rating', { film: { id: f.id, title: f.title, year: f.year, poster: f.poster, backdrop: f.backdrop }, value })));
-    if (value && unseen) { S.seen = r.seen; checkTrophies(); }
+    if (value && unseen) S.seen = r.seen;
+    checkTrophies(900);
     if (say) toast(value ? `« ${f.title} » : ${starsText(value)}.` : `Ta note pour « ${f.title} » est retirée.`);
   } catch (e) { S.ratings = { ...S.ratings, [f.id]: before }; if (unseen) S.seen = seen; paintSeen(f.id); toast(e.message, 'bad'); }
 }
@@ -893,7 +894,7 @@ function editProfile() {
 }
 
 /* ---------- trophées ---------- */
-const GROUPS = [['films', 'Films vus'], ['genres', 'Catégories'], ['sagas', 'Sagas'], ['applis', 'Applis'], ['defis', 'Défis']];
+const GROUPS = [['films', 'Films vus'], ['notes', 'Notes'], ['genres', 'Catégories'], ['sagas', 'Sagas'], ['applis', 'Applis'], ['defis', 'Défis']];
 const cup = (t, cls = '') => h('img.cup' + cls, { src: `/assets/trophees/${t.id}.webp`, alt: '', width: 480, height: 480, loading: 'lazy' });
 const won = (t) => t.at !== null;
 const exposed = () => S.profile.trophies || [];
@@ -948,8 +949,8 @@ function cabinet(paint) {
     label();
     const d = dialog(t.name, [
       h('div.cup-top' + (won(t) ? '.got' : ''), cup(t), h('div', h('p', t.note), h('p.goal', t.text), h('div.meter', progress(t)),
-        h('p.dim', won(t) ? `Obtenu le ${day(t.at)}` : `Encore ${rest} ${rest > 1 ? t.unit : t.unit.replace(/^(film|trophée|catégorie|décennie)s$/, '$1')}`),
-        won(t) ? act : t.genre && h('a.btn', { href: `#/parcourir?service=tout&genre=${t.genre}` }, 'Trouver des films'))),
+        h('p.dim', won(t) ? `Obtenu le ${day(t.at)}` : `Encore ${rest} ${rest > 1 ? t.unit : t.unit.replace(/^(film|note|trophée|catégorie|décennie)s$/, '$1')}`),
+        won(t) ? act : t.group === 'notes' ? h('a.btn', { href: '#/profil', onclick: () => pref.set({ ...pref.get(), by: 'note', back: true, stars: true }) }, 'Noter mes films') : t.genre && h('a.btn', { href: `#/parcourir?service=tout&genre=${t.genre}` }, 'Trouver des films'))),
       missing.length > 0 && h('section', h('h3', won(t) ? 'Pas encore vus' : 'Il te reste à voir'), h('div.left-films', missing.map((f) => h('a', { href: '#/film/' + f.id, 'aria-label': f.title }, f.poster ? h('img', { src: img(f.poster, 'poster'), alt: '', loading: 'lazy' }) : h('b', f.title), h('span', f.year)))))], 'cup-dlg');
     d.addEventListener('click', (e) => { if (e.target.closest('a')) d.close(); });
   };

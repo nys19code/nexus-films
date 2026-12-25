@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 - **Carte de visite** : « Partager », sur le profil, crée une image à copier ou à enregistrer.
 - **Profil** : films vus, liste, photo, bannière, tag.
 - **Letterboxd** : Nexus reprend les films vus, les étoiles et la watchlist, et prépare des fichiers pour faire le chemin inverse.
-- **Trophées** : 56 coupes à gagner par nombre de films, catégorie, saga ou plateforme, dont 3 à exposer.
+- **Trophées** : 61 coupes à gagner par nombre de films, notes données, catégorie, saga ou plateforme, dont 3 à exposer.
 - **Animation au lancement** : le clap se referme et laisse place à l'accueil. Le son ou l'animation se coupent dans les réglages.
 - **Mises à jour** : Nexus propose les nouvelles versions à l'ouverture, ou sur demande dans les réglages.
 

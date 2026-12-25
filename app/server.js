@@ -311,7 +311,7 @@ const api = {
   // annoncer=1 : l'interface va montrer les nouveaux trophées, on ne les signalera plus.
   'GET trophees': async (url) => {
     const kept = state.data.trophies ||= {};
-    const { trophies: list, complete } = await trophies.get(state.data.seen, kept);
+    const { trophies: list, complete } = await trophies.get(state.data.seen, state.data.ratings || {}, kept);
     const told = state.data.told, won = list.filter((t) => t.at !== null).map((t) => t.id);
     if (url.searchParams.get('annoncer') && complete) state.data.told = won;
     if (complete && state.data.profile.trophies?.some((id) => !won.includes(id))) state.data.profile = { ...state.data.profile, trophies: state.data.profile.trophies.filter((id) => won.includes(id)) };
@@ -593,7 +593,7 @@ server.on('listening', () => {
   port = server.address().port;
   console.log(IN_APP ? `PRET ${port}` : `Nexus Films : http://localhost:${port}/`);
   library.scan();
-  if (IN_APP) setTimeout(() => { fillDates(); Promise.resolve(forYou()).catch(() => {}).then(() => trophies.get(state.data.seen, state.data.trophies ||= {})).catch(() => {}); }, 4000).unref(); // « Pour vous » prêt avant qu'on l'ouvre
+  if (IN_APP) setTimeout(() => { fillDates(); Promise.resolve(forYou()).catch(() => {}).then(() => trophies.get(state.data.seen, state.data.ratings || {}, state.data.trophies ||= {})).catch(() => {}); }, 4000).unref(); // « Pour vous » prêt avant qu'on l'ouvre
 });
 server.listen(port, '127.0.0.1');
 setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25_000).unref();
