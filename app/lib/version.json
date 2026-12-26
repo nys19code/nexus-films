@@ -1,7 +1,6 @@
 {
-  "version": "1.7",
+  "version": "1.8",
   "nouveautes": [
-    "Cherche un film parmi tes films vus, sur ton profil",
-    "Les notes remplacent les likés ; tes 5 favoris restent"
+    "Coche « Disponible » dans Ma liste pour ne voir que les films présents sur tes applis"
   ]
 }

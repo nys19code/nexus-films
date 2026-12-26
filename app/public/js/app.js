@@ -672,7 +672,38 @@ function identify(f) {
 /* ---------- ma liste ---------- */
 function list() {
   if (!S.list.length) return fill(page, empty('Ta liste est vide', 'Ajoute un film avec le bouton « Ma liste » de sa fiche. Tu verras ici sur quelle appli il se trouve.', h('a.btn', { href: '#/parcourir' }, 'Parcourir les films')));
-  fill(page, h('header.page-head', h('h1', 'Ma liste'), h('p.dim', plural(S.list.length, 'film'))), grid(S.list.map((f) => card(f, { text: true, remove: () => { S.list = S.list.filter((x) => x.id !== f.id); api('list', { film: f, on: false }).catch(() => {}); } }))));
+  const l = myList(S.list, (f, gone) => card(f, { text: true, remove: () => { S.list = S.list.filter((x) => x.id !== f.id); gone(); api('list', { film: f, on: false }).catch(() => {}); if (!S.list.length) list(); } }));
+  fill(page, h('header.page-head', h('h1', 'Ma liste'), l.count, l.box), l.none, l.films);
+}
+
+/** Ma liste et sa case « Disponible » : cochée, il ne reste que les films présents sur mes applis. Le choix est gardé, comme le tri. */
+function myList(films, draw) {
+  let cards = films.map((f) => [f.id, draw(f, () => { cards = cards.filter(([id]) => id !== f.id); look(); check(); })]), busy = false;
+  const count = h('p.dim', { role: 'status' }), none = h('div.none-seen', { hidden: true }), out = h('div.my-list', grid(cards.map(([, c]) => c)));
+  const input = h('input', { type: 'checkbox', checked: !!pref.get().dispo, onchange: () => { pref.set({ ...pref.get(), dispo: input.checked }); look(); check(); } });
+  const look = () => {
+    const on = input.checked; let n = 0, unsure = 0;
+    for (const [id, c] of cards) { const w = where.get(id), ok = !on || !!w?.mine.length; c.hidden = !ok; n += ok; unsure += on && !w; }
+    out.classList.toggle('filtered', on);
+    count.textContent = [on ? `${plural(n, 'film')} sur ${cards.length}` : plural(n, 'film'), unsure > 0 && (busy ? 'je vérifie tes applis…' : `${unsure} pas encore ${unsure > 1 ? 'vérifiés' : 'vérifié'}, réessaie avec une connexion`)].filter(Boolean).join(' · ');
+    none.hidden = !on || n > 0 || unsure > 0;
+  };
+  // Il faut connaître la disponibilité de toute la liste, même des affiches hors écran.
+  const check = async () => {
+    if (busy || !input.checked) return;
+    busy = true; look();
+    const left = cards.filter(([id]) => !where.has(id));
+    for (let i = 0; i < left.length; i += 40) {
+      const lot = left.slice(i, i + 40), found = await api('where?ids=' + lot.map(([id]) => id)).catch(() => ({}));
+      for (const [id, c] of lot) if (found[id]) { where.set(id, found[id]); seer.unobserve(c); c._paint(found[id]); }
+      look();
+    }
+    busy = false; look();
+  };
+  fill(none, h('p', S.config.services.length ? 'Aucun film de ta liste n\'est sur tes applis pour l\'instant.' : 'Coche d\'abord tes applis dans les réglages.'),
+    S.config.services.length ? h('button.btn', { type: 'button', onclick: () => input.click() }, 'Voir toute ma liste') : h('a.btn', { href: '#/reglages' }, 'Choisir mes applis'));
+  look(); check();
+  return { count, none, films: out, box: h('label.only', { title: 'Ne montrer que les films présents sur mes applis' }, input, 'Disponible') };
 }
 
 /* ---------- profil ---------- */
@@ -713,7 +744,7 @@ async function profile(my, params) {
   const avatar = h('button.avatar', { type: 'button', 'aria-label': 'Changer la photo de profil', onclick: editProfile }, face(), h('span.cam', icon('edit')));
   const sort = { by: 'date', back: false, stars: true, ...pref.get() };
   if (!SORTS[sort.by]) sort.by = 'date';
-  const change = (o, key) => { pref.set({ ...sort, ...o }); swap(location.hash, key); };
+  const change = (o, key) => { pref.set({ ...sort, dispo: pref.get().dispo, ...o }); swap(location.hash, key); };
   // De la note la plus basse à la plus haute, les films sans note passent en premier : on retrouve d'un coup ceux qui restent à noter.
   const ordered = (list) => { const out = [...list].sort(sort.by === 'note' && sort.back ? (a, b) => myNote(a.id) - myNote(b.id) || byTitle(a, b) : SORTS[sort.by]); return sort.back && sort.by !== 'note' ? out.reverse() : out; };
   const note = sort.stars || sort.by === 'note';
@@ -730,8 +761,14 @@ async function profile(my, params) {
     h('div.chips', { role: 'group', 'aria-label': 'Contenu du profil' }, tab('vus', 'Films vus', films.length), tab('liste', 'Ma liste', S.list.length), tab('reprise', 'Reprendre', resume.length), cups.tab, sorter),
     view === 'vus' ? (films.length ? seenFilms(ordered(films), (f) => card(f, { star: true, note, sub: sort.by === 'date' ? `Vu le ${day(f.at)}` : '' }), params.get('q') || '')
       : empty('Aucun film vu pour l\'instant', 'Survole une affiche et clique sur l\'œil pour dire que tu l\'as vu, ou reprends d\'un coup tous tes films notés sur Letterboxd.', lb))
-    : view === 'liste' ? (S.list.length ? grid(ordered(S.list).map((f) => card(f, { text: true }))) : empty('Ta liste est vide', 'Survole une affiche et clique sur « + » pour garder un film de côté.', h('a.btn', { href: '#/parcourir' }, 'Parcourir les films')))
+    : view === 'liste' ? (S.list.length ? listPart(ordered(S.list)) : empty('Ta liste est vide', 'Survole une affiche et clique sur « + » pour garder un film de côté.', h('a.btn', { href: '#/parcourir' }, 'Parcourir les films')))
     : resume.length ? grid(resume) : empty('Rien à reprendre', 'Les films que tu lances depuis Nexus Films apparaîtront ici.'));
+}
+
+/** Ma liste, dans le profil : la case et le compte sur une ligne, au-dessus des affiches. */
+function listPart(films) {
+  const l = myList(films, (f) => card(f, { text: true }));
+  return [h('div.find-seen', l.box, l.count), l.none, l.films];
 }
 
 /** Les films vus et leur recherche. Le texte cherché reste dans l'adresse : on le retrouve en revenant d'une fiche ou en changeant le tri. */

@@ -32,6 +32,7 @@ https://github.com/user-attachments/assets/fc563861-90a1-41f9-a6d0-5d7730de4c08
 - **Le lancer** : Nexus ouvre la bonne plateforme, ou lit le fichier s'il est sur le disque.
 - **Parcourir** par catégorie, ou n'afficher que les plateformes choisies.
 - **Pour vous** : une sélection calculée sur l'ordinateur à partir des films vus, des notes, des favoris et de Ma liste.
+- **Ma liste** : les films à voir plus tard ; la case « Disponible » ne garde que ceux qui sont sur ses applis.
 - **Noter un film** : de 0,5 à 5 étoiles, sur sa fiche ou depuis le profil.
 - **Favoris** : cinq films au plus, mis en avant sur le profil.
 - **Carte de visite** : « Partager », sur le profil, crée une image à copier ou à enregistrer.
